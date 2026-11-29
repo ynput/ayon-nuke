@@ -3165,7 +3165,13 @@ def add_scripts_gizmo():
     project_settings = get_current_project_settings()
     platform_name = platform.system().lower()
 
-    template_data = get_current_context_template_data_and_environ()
+    template_data = None
+
+    def format_template(template: str) -> str:
+        nonlocal template_data
+        if template_data is None:
+            template_data = get_current_context_template_data_and_environ()
+        return StringTemplate.format_template(template, template_data)
 
     for gizmo_settings in project_settings["nuke"]["gizmo"]:
         # Get the toolbar.
@@ -3173,8 +3179,7 @@ def add_scripts_gizmo():
 
         toolbar_icon_path = gizmo_settings["toolbar_icon_path"][platform_name]
         if toolbar_icon_path:
-            toolbar_icon_path = StringTemplate.format_template(
-                toolbar_icon_path, template_data)
+            toolbar_icon_path = format_template(toolbar_icon_path)
 
         # Create the toolbar
         toolbar_menu = GizmoMenu(
@@ -3193,7 +3198,7 @@ def add_scripts_gizmo():
             for path in gizmos[platform_name]:
                 if not path:
                     continue
-                path = StringTemplate.format_template(path, template_data)
+                path = format_template(path)
                 gizmo_paths_to_add.append(path)
             if gizmo_paths_to_add:
                 toolbar_menu.add_gizmo_path(gizmo_paths_to_add)
@@ -3202,8 +3207,7 @@ def add_scripts_gizmo():
                 for gizmo_item in gizmo["sub_gizmo_list"]:
                     gizmo_item_icon = gizmo_item["icon"]
                     if gizmo_item_icon:
-                        gizmo_item["icon"] = StringTemplate.format_template(
-                            gizmo_item_icon, template_data)
+                        gizmo_item["icon"] = format_template(gizmo_item_icon)
             toolbar_menu.build_from_configuration(gizmos)
 
 
@@ -3225,7 +3229,7 @@ def get_current_context_template_data_and_environ():
     task_name = context["task_name"]
     host_name = get_current_host_name()
 
-    project_entity = ayon_api.get_project(project_name)
+    project_entity = Anatomy.get_project_entity_from_cache(project_name)
     anatomy = Anatomy(project_name, project_entity=project_entity)
     folder_entity = ayon_api.get_folder_by_path(project_name, folder_path)
     task_entity = ayon_api.get_task_by_name(
