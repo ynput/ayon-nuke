@@ -2,9 +2,11 @@
 
 A new script gets the context settings once, and only the ones the
 `workfile_callbacks/on_script_create` toggles enable. Building the workfile
-template afterwards doesn't apply them again.
+template afterwards doesn't apply them again. Opening a script also creates
+a Root: that only sets the file browser favorites, without server queries.
 """
 
+import nuke
 import pytest
 
 from ayon_nuke.api import pipeline, workfile_template_builder
@@ -121,3 +123,11 @@ def test_next_new_script_triggers_new_file_build(recorded):
         "trigger_on_new_file",
     ]
 
+
+def test_opened_script_only_sets_favorites(recorded, tmp_path):
+    calls, _toggles = recorded
+    nuke.root()["name"].setValue(str(tmp_path / "sh010_comp_v001.nk"))
+
+    pipeline._on_root_create()
+
+    assert calls == ["set_favorites"]

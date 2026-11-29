@@ -245,13 +245,13 @@ def on_root_create() -> None:
 
 def _on_root_create() -> None:
     # adding favorites to file browser
-    workfile_settings = WorkfileSettings()
-    workfile_settings.set_favorites()
+    WorkfileSettings.set_favorites()
 
     # Root created callback is also triggered on scene load because that also
     # creates a new root node. So we check if current file is None to run
     # logic that we only want to apply on new scene creation.
     if current_file() is None:
+        workfile_settings = WorkfileSettings()
         on_script_create_settings = (
             workfile_settings.project_settings
             ["nuke"]
