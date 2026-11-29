@@ -252,6 +252,7 @@ def _on_root_create() -> None:
     # creates a new root node. So we check if current file is None to run
     # logic that we only want to apply on new scene creation.
     if current_file() is None:
+        was_modified = nuke.root().modified()
         on_script_create_settings = (
             workfile_settings.project_settings
             ["nuke"]
@@ -269,6 +270,10 @@ def _on_root_create() -> None:
             workfile_settings.set_colorspace()
 
         start_workfile_template_builder()
+
+        # The template builder may have saved a first workfile version
+        if not was_modified and current_file() is None:
+            nuke.root().setModified(False)
 
 
 def start_workfile_template_builder() -> None:
