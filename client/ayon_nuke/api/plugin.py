@@ -198,6 +198,8 @@ class NukeCreator(Creator):
 
         if use_selection:
             selected_nodes = nuke.selectedNodes()
+            if not selected_nodes:
+                return []
         else:
             selected_nodes = nuke.allNodes()
 
@@ -411,10 +413,7 @@ class NukeWriteCreator(NukeCreator):
             class_name=class_name,
         )
 
-        if not selected_nodes:
-            raise NukeCreatorError("No active selection")
-
-        elif len(selected_nodes) > 1:
+        if len(selected_nodes) > 1:
             raise NukeCreatorError("Select only one node")
 
         return selected_nodes
