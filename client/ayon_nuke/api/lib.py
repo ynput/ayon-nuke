@@ -1915,24 +1915,47 @@ class WorkfileSettings(object):
 
         self._project_name = project_name
         self._folder_path = get_current_folder_path()
-        self._folder_entity = ayon_api.get_folder_by_path(
-            project_name, self._folder_path
-        )
         self._task_name = get_current_task_name()
         self._context_label = "{} > {}".format(self._folder_path,
                                                self._task_name)
-        self._task_entity = ayon_api.get_task_by_name(
-            project_name,
-            self._folder_entity["id"],
-            self._task_name
-        )
         self._root_node = root_node or nuke.root()
-
-        context_data = get_template_data_with_names(
-            project_name, self._folder_path, self._task_name, "nuke"
-        )
-        self.formatting_data = context_data
         self._project_setting = project_settings
+
+        self._folder_entity = None
+        self._task_entity = None
+        self._formatting_data = None
+
+    @property
+    def folder_entity(self) -> dict:
+        """Folder entity of the current context, queried on first use."""
+        if self._folder_entity is None:
+            self._folder_entity = ayon_api.get_folder_by_path(
+                self._project_name, self._folder_path
+            )
+        return self._folder_entity
+
+    @property
+    def task_entity(self) -> dict:
+        """Task entity of the current context, queried on first use."""
+        if self._task_entity is None:
+            self._task_entity = ayon_api.get_task_by_name(
+                self._project_name,
+                self.folder_entity["id"],
+                self._task_name
+            )
+        return self._task_entity
+
+    @property
+    def formatting_data(self) -> dict:
+        """Template data of the current context, prepared on first use."""
+        if self._formatting_data is None:
+            self._formatting_data = get_template_data(
+                Anatomy.get_project_entity_from_cache(self._project_name),
+                self.folder_entity,
+                self.task_entity,
+                "nuke",
+            )
+        return self._formatting_data
 
     @property
     def project_settings(self) -> dict:
@@ -2030,7 +2053,8 @@ class WorkfileSettings(object):
 
         """
         config_data = get_current_context_imageio_config_preset(
-            project_settings=self.project_settings
+            project_settings=self.project_settings,
+            template_data=self.formatting_data,
         )
 
         workfile_settings = imageio_host["workfile"]
@@ -2480,7 +2504,7 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
     def reset_frame_range_handles(self):
         """Set frame range to current folder."""
 
-        if "attrib" not in self._task_entity:
+        if "attrib" not in self.task_entity:
             msg = "Task {} doesn't have set any 'attrib'".format(
                 self._context_label
             )
@@ -2488,7 +2512,7 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
             nuke.message(msg)
             return
 
-        task_attributes = self._task_entity["attrib"]
+        task_attributes = self.task_entity["attrib"]
 
         missing_cols = []
         check_cols = ["fps", "frameStart", "frameEnd",
@@ -2550,7 +2574,7 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
         """Set resolution to project resolution."""
         log.info("Resetting resolution")
         project_name = get_current_project_name()
-        task_attributes = self._task_entity["attrib"]
+        task_attributes = self.task_entity["attrib"]
 
         format_data = {
             "width": task_attributes["resolutionWidth"],
