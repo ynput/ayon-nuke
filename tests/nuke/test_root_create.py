@@ -4,6 +4,7 @@ A new script gets the context settings once, and only the ones the
 `workfile_callbacks/on_script_create` toggles enable. Building the workfile
 template afterwards doesn't apply them again. Opening a script also creates
 a Root: that only sets the file browser favorites, without server queries.
+Nuke creates Roots while quitting too: those are ignored.
 """
 
 import nuke
@@ -78,6 +79,7 @@ def recorded(monkeypatch):
     # `start_workfile_template_builder` sets it: restore it afterwards.
     monkeypatch.setenv("AYON_NUKE_INITIALIZED", "")
     monkeypatch.delenv("AYON_NUKE_INITIALIZED")
+    monkeypatch.setattr(pipeline, "_quitting", False)
     return calls, toggles
 
 
@@ -131,3 +133,12 @@ def test_opened_script_only_sets_favorites(recorded, tmp_path):
     pipeline._on_root_create()
 
     assert calls == ["set_favorites"]
+
+
+def test_root_created_while_quitting_does_nothing(recorded):
+    calls, _toggles = recorded
+    pipeline._on_about_to_quit()
+
+    pipeline._on_root_create()
+
+    assert calls == []
