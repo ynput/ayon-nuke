@@ -1921,41 +1921,30 @@ class WorkfileSettings(object):
         self._root_node = root_node or nuke.root()
         self._project_setting = project_settings
 
-        self._folder_entity = None
-        self._task_entity = None
-        self._formatting_data = None
-
-    @property
+    @functools.cached_property
     def folder_entity(self) -> dict:
         """Folder entity of the current context, queried on first use."""
-        if self._folder_entity is None:
-            self._folder_entity = ayon_api.get_folder_by_path(
-                self._project_name, self._folder_path
-            )
-        return self._folder_entity
+        return ayon_api.get_folder_by_path(
+            self._project_name, self._folder_path
+        )
 
-    @property
+    @functools.cached_property
     def task_entity(self) -> dict:
         """Task entity of the current context, queried on first use."""
-        if self._task_entity is None:
-            self._task_entity = ayon_api.get_task_by_name(
-                self._project_name,
-                self.folder_entity["id"],
-                self._task_name
-            )
-        return self._task_entity
+        return ayon_api.get_task_by_name(
+            self._project_name, self.folder_entity["id"], self._task_name
+        )
 
-    @property
+    @functools.cached_property
     def formatting_data(self) -> dict:
         """Template data of the current context, prepared on first use."""
-        if self._formatting_data is None:
-            self._formatting_data = get_template_data(
-                Anatomy.get_project_entity_from_cache(self._project_name),
-                self.folder_entity,
-                self.task_entity,
-                "nuke",
-            )
-        return self._formatting_data
+        return get_template_data(
+            Anatomy.get_project_entity_from_cache(self._project_name),
+            self.folder_entity,
+            self.task_entity,
+            "nuke",
+            settings=self.project_settings,
+        )
 
     @property
     def project_settings(self) -> dict:

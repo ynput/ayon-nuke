@@ -61,7 +61,11 @@ def queries(monkeypatch):
     )
     monkeypatch.setattr(ayon_api, "get_folder_by_path", get_folder_by_path)
     monkeypatch.setattr(ayon_api, "get_task_by_name", get_task_by_name)
-    monkeypatch.setattr(lib, "get_template_data", lambda *args: args)
+    monkeypatch.setattr(
+        lib,
+        "get_template_data",
+        lambda *args, settings=None: (*args, settings),
+    )
     monkeypatch.setattr(lib, "get_current_project_name", lambda: PROJECT_NAME)
     monkeypatch.setattr(lib, "get_current_folder_path", lambda: FOLDER_PATH)
     monkeypatch.setattr(lib, "get_current_task_name", lambda: TASK_NAME)
@@ -82,7 +86,7 @@ def test_entities_are_queried_once(queries):
     formatting_data = settings.formatting_data
 
     assert sorted(queries) == ["folder", "project", "task"]
-    assert formatting_data == (PROJECT, FOLDER, TASK, "nuke")
+    assert formatting_data == (PROJECT, FOLDER, TASK, "nuke", PROJECT_SETTINGS)
     assert settings.formatting_data is formatting_data
 
 
