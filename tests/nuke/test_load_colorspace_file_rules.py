@@ -6,6 +6,7 @@ rules, and resolving it queries the project, folder and task.
 
 import pytest
 
+from ayon_nuke.api import lib
 from ayon_nuke.plugins.load import load_clip, load_image
 
 FILEPATH = "/projects/test/publish/render/renderMain_v001.1001.exr"
@@ -29,16 +30,16 @@ def loader(request, monkeypatch):
 
 
 def test_config_is_not_resolved_without_file_rules(monkeypatch, loader):
-    module, plugin = loader
+    _, plugin = loader
 
     def get_preset(*args, **kwargs):
         raise AssertionError("OCIO config preset was resolved")
 
     monkeypatch.setattr(
-        module, "get_current_context_imageio_config_preset", get_preset
+        lib, "get_current_context_imageio_config_preset", get_preset
     )
     monkeypatch.setattr(
-        module, "get_imageio_file_rules", lambda project_name, host: []
+        lib, "get_imageio_file_rules", lambda project_name, host: []
     )
 
     colorspace = plugin._get_colorspace_data(
@@ -49,15 +50,15 @@ def test_config_is_not_resolved_without_file_rules(monkeypatch, loader):
 
 
 def test_file_rules_match_with_config(monkeypatch, loader):
-    module, plugin = loader
+    _, plugin = loader
     rules = [{"pattern": "renderMain", "ext": "exr", "colorspace": "ACEScg"}]
     monkeypatch.setattr(
-        module,
+        lib,
         "get_current_context_imageio_config_preset",
         lambda: {"path": "/config.ocio", "template": "/config.ocio"},
     )
     monkeypatch.setattr(
-        module, "get_imageio_file_rules", lambda project_name, host: rules
+        lib, "get_imageio_file_rules", lambda project_name, host: rules
     )
 
     colorspace = plugin._get_colorspace_data(

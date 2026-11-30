@@ -53,7 +53,9 @@ from ayon_core.pipeline.create import CreateContext
 from ayon_core.pipeline.load import filter_containers
 
 from ayon_core.pipeline.colorspace import (
-    get_current_context_imageio_config_preset
+    get_current_context_imageio_config_preset,
+    get_imageio_file_rules,
+    get_imageio_file_rules_colorspace_from_filepath,
 )
 from ayon_core.resources import get_ayon_icon_filepath
 
@@ -953,6 +955,31 @@ def get_imageio_input_colorspace(
             preset_clrsp = str(regexInput["colorspace"])
 
     return preset_clrsp
+
+
+def get_imageio_file_rules_colorspace(filepath, project_name):
+    """Get colorspace of the file from the imageio file rules.
+
+    The OCIO config of the current context is only resolved when file
+    rules are set, because resolving it queries the server.
+
+    Args:
+        filepath (str): File path to match the file rules against.
+        project_name (str): Project name.
+
+    Returns:
+        Optional[str]: Colorspace of the matching file rule.
+    """
+    file_rules = get_imageio_file_rules(project_name, "nuke")
+    if not file_rules:
+        return None
+    return get_imageio_file_rules_colorspace_from_filepath(
+        filepath,
+        "nuke",
+        project_name,
+        config_data=get_current_context_imageio_config_preset(),
+        file_rules=file_rules,
+    )
 
 
 def get_viewer_input_process_node():

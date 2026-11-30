@@ -5,17 +5,13 @@ import ayon_api
 from ayon_core.pipeline import load
 
 from ayon_nuke.api.lib import (
+    get_imageio_file_rules_colorspace,
     get_imageio_input_colorspace,
     sanitize_node_name,
 )
 from ayon_nuke.api.command import undo_chunk
 
 from ayon_core.lib import NumberDef
-from ayon_core.pipeline.colorspace import (
-    get_imageio_file_rules,
-    get_imageio_file_rules_colorspace_from_filepath,
-    get_current_context_imageio_config_preset,
-)
 from ayon_nuke.api import (
     containerise,
     update_container,
@@ -326,19 +322,9 @@ class LoadImage(load.LoaderPlugin):
             self.log.debug(
                 f"Colorspace from version colorspace: {colorspace}")
 
-        new_parsed_colorspace = None
-        file_rules = get_imageio_file_rules(project_name, "nuke")
-        if file_rules:
-            # check if any filerules are not applicable
-            new_parsed_colorspace = (
-                get_imageio_file_rules_colorspace_from_filepath(
-                    filepath,
-                    "nuke",
-                    project_name,
-                    config_data=get_current_context_imageio_config_preset(),
-                    file_rules=file_rules,
-                )
-            )
+        new_parsed_colorspace = get_imageio_file_rules_colorspace(
+            filepath, project_name
+        )
         self.log.debug(f"Colorspace new filerules: {new_parsed_colorspace}")
 
         # colorspace from `project_settings/nuke/imageio/regexInputs`
