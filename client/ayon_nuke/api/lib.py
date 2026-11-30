@@ -3158,6 +3158,8 @@ def add_scripts_gizmo():
 
     def format_template(template: str) -> str:
         nonlocal template_data
+        if "{" not in template:
+            return template
         if template_data is None:
             template_data = get_current_context_template_data_and_environ()
         return StringTemplate.format_template(template, template_data)
