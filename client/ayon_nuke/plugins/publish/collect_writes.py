@@ -162,7 +162,14 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
         )
 
         write_node = self._write_node_helper(instance)
-        if instance.data.get("stagingDir_is_custom", False):
+        if render_target in {"frames", "frames_farm"}:
+            # Existing frames were collected from the current write path.
+            # Syncing it to the workfile version would point the review
+            # and slate at a different, empty folder.
+            self.log.debug(
+                "Instance reuses existing frames, not syncing write path."
+            )
+        elif instance.data.get("stagingDir_is_custom", False):
             self.log.info(
                 "Custom staging dir detected. "
                 "Syncing write nodes output path."
