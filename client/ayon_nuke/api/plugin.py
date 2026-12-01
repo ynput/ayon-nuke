@@ -8,7 +8,7 @@ import pathlib
 import random
 import string
 from collections import defaultdict
-from typing import Optional
+from typing import Iterable, Optional, Union
 
 import ayon_api
 import pyblish.api
@@ -181,13 +181,14 @@ class NukeCreator(Creator):
     def _get_current_selected_nodes(
         self,
         pre_create_data,
-        class_name: str = None,
+        class_name: Optional[Union[str, Iterable[str]]] = None,
     ):
         """Get current node selection.
 
         Arguments:
             pre_create_data (dict): The creator initial data.
-            class_name (Optional[str]): Filter on a class name.
+            class_name (Optional[Union[str, Iterable[str]]]): Filter on
+                one or more class names.
 
         Returns:
             list[nuke.Node]: node selection.
@@ -197,19 +198,26 @@ class NukeCreator(Creator):
 
         if use_selection:
             selected_nodes = nuke.selectedNodes()
+            if not selected_nodes:
+                return []
         else:
             selected_nodes = nuke.allNodes()
 
         if class_name:
+            class_names = (
+                (class_name,)
+                if isinstance(class_name, str)
+                else tuple(class_name)
+            )
             # Allow class name implicit last versions of class names like
             # `Camera` to match any of its explicit versions, e.g.
             # `Camera3` or `Camera4`.
-            if not class_name[-1].isdigit():
-                # Match name with any digit
-                pattern = rf"^{class_name}\d*$"
-            else:
-                pattern = class_name
-            regex = re.compile(pattern)
+            patterns = [
+                rf"{re.escape(name)}\d*" if not name[-1].isdigit()
+                else re.escape(name)
+                for name in class_names
+            ]
+            regex = re.compile(rf"^(?:{'|'.join(patterns)})$")
             selected_nodes = [
                 node
                 for node in selected_nodes
@@ -405,10 +413,7 @@ class NukeWriteCreator(NukeCreator):
             class_name=class_name,
         )
 
-        if not selected_nodes:
-            raise NukeCreatorError("No active selection")
-
-        elif len(selected_nodes) > 1:
+        if len(selected_nodes) > 1:
             raise NukeCreatorError("Select only one node")
 
         return selected_nodes

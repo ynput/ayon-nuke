@@ -2531,6 +2531,9 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
             node['frame_range'].setValue(frame_range)
             node['frame_range_lock'].setValue(True)
 
+        if nuke.GUI and not frame_start <= nuke.frame() <= frame_end:
+            nuke.frame(frame_start)
+
         if not ASSIST:
             set_node_data(
                 self._root_node,
