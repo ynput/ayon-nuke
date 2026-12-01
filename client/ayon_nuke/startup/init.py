@@ -6,6 +6,9 @@ def _is_frame_server_worker() -> bool:
 
     Nuke starts its Frame Server workers with Foundry's worker script. They
     only render frames for the GUI session, so they do not need the host.
+    Nuke has no flag for these processes: it finds them by this script name
+    too, in `promptFrameServerKill` of its
+    `pythonextensions/site-packages/hiero/ui/nuke_bridge/FnNsFrameServer.py`.
     """
     script = sys.argv[0] if sys.argv else ""
     return script.replace("\\", "/").endswith(
