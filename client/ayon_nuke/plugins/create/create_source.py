@@ -44,6 +44,8 @@ class CreateSource(NukeCreator):
             pre_create_data,
             class_name=self.node_class_name
         )
+        if pre_create_data.get("use_selection") and not node_selection:
+            raise NukeCreatorError(f"Select a {self.node_class_name} node.")
 
         try:
             for read_node in node_selection:
