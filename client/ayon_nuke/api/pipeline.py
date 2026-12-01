@@ -235,6 +235,7 @@ def add_nuke_callbacks(project_settings: dict = None):
 
 
 _quitting = False
+_startup_root_handled = False
 
 
 def _on_about_to_quit() -> None:
@@ -251,13 +252,21 @@ def on_root_create() -> None:
 
     Nuke also creates new roots while quitting. The deferred call can still
     run after `aboutToQuit` then, so it does nothing once Nuke quits.
+
+    Only the script a Nuke process starts with gets the workfile template.
+    File > New Comp starts a new Nuke process, but File > Close Comp creates
+    a new root in the same process: that script gets no template build.
     """
     QtCore.QTimer.singleShot(0, _on_root_create)
 
 
 def _on_root_create() -> None:
+    global _startup_root_handled
     if _quitting:
         return
+
+    is_startup_root = not _startup_root_handled
+    _startup_root_handled = True
 
     # adding favorites to file browser
     WorkfileSettings.set_favorites()
@@ -283,7 +292,8 @@ def _on_root_create() -> None:
         if on_script_create_settings["set_colorspace"]:
             workfile_settings.set_colorspace()
 
-        start_workfile_template_builder()
+        if is_startup_root:
+            start_workfile_template_builder()
 
 
 def start_workfile_template_builder() -> None:
@@ -295,10 +305,8 @@ def start_workfile_template_builder() -> None:
     if not os.getenv("AYON_NUKE_INITIALIZED"):
         log.info("Triggering workfile template builder on application launch.")
         trigger_on_app_launch()
-        # Track this at process level because the host instance may be
-        # recreated or reloaded during Nuke's lifetime.
-        # The environment marker persists across those reloads and ensures
-        # the application-launch trigger runs only once.
+        # File > New Comp starts a new Nuke process, which inherits this
+        # marker and so builds the template as a new file.
         os.environ["AYON_NUKE_INITIALIZED"] = "True"
     else:
         log.info("Triggering workfile template builder on new file.")
