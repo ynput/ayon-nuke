@@ -219,6 +219,7 @@ def add_nuke_callbacks(project_settings: dict = None):
     nuke_settings = project_settings["nuke"]
 
     nuke.addOnCreate(on_root_create, nodeClass="Root")
+    QtCore.QCoreApplication.instance().aboutToQuit.connect(_on_about_to_quit)
 
     nuke.addOnScriptLoad(on_script_load)
 
@@ -233,25 +234,39 @@ def add_nuke_callbacks(project_settings: dict = None):
     log.info("Added Nuke callbacks ...")
 
 
+_quitting = False
+
+
+def _on_about_to_quit() -> None:
+    global _quitting
+    _quitting = True
+
+
 def on_root_create() -> None:
     """Callback function for on root node create.
 
     The logic is deferred until Nuke finished creating the root, because
     Nuke 17.1v3 applies the Root format defaults to the startup script only
     after the Root onCreate callbacks ran, overriding what was set there.
+
+    Nuke also creates new roots while quitting. The deferred call can still
+    run after `aboutToQuit` then, so it does nothing once Nuke quits.
     """
     QtCore.QTimer.singleShot(0, _on_root_create)
 
 
 def _on_root_create() -> None:
+    if _quitting:
+        return
+
     # adding favorites to file browser
-    workfile_settings = WorkfileSettings()
-    workfile_settings.set_favorites()
+    WorkfileSettings.set_favorites()
 
     # Root created callback is also triggered on scene load because that also
     # creates a new root node. So we check if current file is None to run
     # logic that we only want to apply on new scene creation.
     if current_file() is None:
+        workfile_settings = WorkfileSettings()
         on_script_create_settings = (
             workfile_settings.project_settings
             ["nuke"]
