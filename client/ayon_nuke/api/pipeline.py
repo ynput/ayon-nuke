@@ -70,6 +70,7 @@ from .workfile_template_builder import (
     create_placeholder,
     update_placeholder,
     open_template,
+    trigger_on_new_file,
 )
 from .workio import (
     open_file,
@@ -255,7 +256,8 @@ def on_root_create() -> None:
 
     Only the script a Nuke process starts with gets the workfile template.
     File > New Comp starts a new Nuke process, but File > Close Comp creates
-    a new root in the same process: that script gets no template build.
+    a new root in the same process: that script gets the template only with
+    `on_script_create/build_template_on_close_comp`, as a new file.
     """
     QtCore.QTimer.singleShot(0, _on_root_create)
 
@@ -294,6 +296,8 @@ def _on_root_create() -> None:
 
         if is_startup_root:
             start_workfile_template_builder()
+        elif on_script_create_settings["build_template_on_close_comp"]:
+            trigger_on_new_file()
 
 
 def start_workfile_template_builder() -> None:

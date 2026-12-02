@@ -10,7 +10,8 @@ Only the script a Nuke process starts with gets the workfile template.
 File > New Comp starts a new Nuke process, which inherits
 `AYON_NUKE_INITIALIZED` and so builds the template as a new file.
 File > Close Comp creates a new Root in the same process: that script gets
-the settings but no template build.
+the settings, and the template as a new file only with
+`build_template_on_close_comp`.
 """
 
 import nuke
@@ -30,10 +31,11 @@ def recorded(monkeypatch):
     """Record what `_on_root_create` does instead of querying the server.
 
     Returns `(calls, toggles)`: the recorded calls and the
-    `on_script_create` toggles, all enabled by default.
+    `on_script_create` toggles, the context ones enabled by default.
     """
     calls = []
     toggles = dict.fromkeys(SETTING_BY_TOGGLE, True)
+    toggles["build_template_on_close_comp"] = False
 
     class RecordingWorkfileSettings:
         def __init__(self, *args, **kwargs):
@@ -132,9 +134,13 @@ def test_new_comp_process_triggers_new_file_build(recorded, monkeypatch):
     ]
 
 
+@pytest.mark.parametrize("build_on_close", [False, True])
 @pytest.mark.parametrize("startup_file", [None, "sh010_comp_v001.nk"])
-def test_close_comp_skips_template_build(recorded, tmp_path, startup_file):
-    calls, _toggles = recorded
+def test_close_comp_template_build(
+    recorded, tmp_path, startup_file, build_on_close
+):
+    calls, toggles = recorded
+    toggles["build_template_on_close_comp"] = build_on_close
     if startup_file:
         nuke.root()["name"].setValue(str(tmp_path / startup_file))
     pipeline._on_root_create()
@@ -148,6 +154,7 @@ def test_close_comp_skips_template_build(recorded, tmp_path, startup_file):
         "reset_resolution",
         "reset_frame_range_handles",
         "set_colorspace",
+        *(["trigger_on_new_file"] if build_on_close else []),
     ]
 
 
