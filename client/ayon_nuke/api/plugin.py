@@ -1047,7 +1047,12 @@ class ExporterReview(object):
         self.staging_dir = self.instance.data["stagingDir"]
         self.collection = self.instance.data.get("collection", None)
         self.data = {"representations": []}
-        if self.instance.data.get("stagingDir_is_custom"):
+        if (
+            self.instance.data.get("stagingDir_is_custom")
+            and self.instance.data.get("render_target") not in {
+                "frames", "frames_farm"
+            }
+        ):
             self.staging_dir = self._update_staging_dir(
                 self.instance.context.data["currentFile"],
                 self.staging_dir
