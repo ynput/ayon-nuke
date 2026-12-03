@@ -5,7 +5,16 @@ A new script gets the context settings once, and only the ones the
 template afterwards doesn't apply them again. Opening a script also creates
 a Root: that only sets the file browser favorites, without server queries.
 Nuke creates Roots while quitting too: those are ignored.
+
+Only the script a Nuke process starts with gets the workfile template.
+File > New Comp starts a new Nuke process, which inherits
+`AYON_NUKE_INITIALIZED` and so builds the template as a new file.
+File > Close Comp creates a new Root in the same process: that script gets
+the settings, and the template as a new file only with
+`build_template_on_close_comp`.
 """
+
+import os
 
 import nuke
 import pytest
@@ -24,10 +33,11 @@ def recorded(monkeypatch):
     """Record what `_on_root_create` does instead of querying the server.
 
     Returns `(calls, toggles)`: the recorded calls and the
-    `on_script_create` toggles, all enabled by default.
+    `on_script_create` toggles, the context ones enabled by default.
     """
     calls = []
     toggles = dict.fromkeys(SETTING_BY_TOGGLE, True)
+    toggles["build_template_on_close_comp"] = False
 
     class RecordingWorkfileSettings:
         def __init__(self, *args, **kwargs):
@@ -80,6 +90,7 @@ def recorded(monkeypatch):
     monkeypatch.setenv("AYON_NUKE_INITIALIZED", "")
     monkeypatch.delenv("AYON_NUKE_INITIALIZED")
     monkeypatch.setattr(pipeline, "_quitting", False)
+    monkeypatch.setattr(pipeline, "_startup_root_handled", False)
     return calls, toggles
 
 
@@ -110,10 +121,9 @@ def test_new_script_applies_enabled_settings_once(recorded, enabled):
     ]
 
 
-def test_next_new_script_triggers_new_file_build(recorded):
+def test_new_comp_process_triggers_new_file_build(recorded, monkeypatch):
     calls, _toggles = recorded
-    pipeline._on_root_create()
-    calls.clear()
+    monkeypatch.setenv("AYON_NUKE_INITIALIZED", "True")
 
     pipeline._on_root_create()
 
@@ -126,6 +136,30 @@ def test_next_new_script_triggers_new_file_build(recorded):
     ]
 
 
+@pytest.mark.parametrize("build_on_close", [False, True])
+@pytest.mark.parametrize("startup_file", [None, "sh010_comp_v001.nk"])
+def test_close_comp_template_build(
+    recorded, tmp_path, startup_file, build_on_close
+):
+    calls, toggles = recorded
+    toggles["build_template_on_close_comp"] = build_on_close
+    if startup_file:
+        nuke.root()["name"].setValue(str(tmp_path / startup_file))
+    pipeline._on_root_create()
+    nuke.scriptClear()
+    calls.clear()
+
+    pipeline._on_root_create()
+
+    assert _without_favorites(calls) == [
+        "WorkfileSettings()",
+        "reset_resolution",
+        "reset_frame_range_handles",
+        "set_colorspace",
+        *(["trigger_on_new_file"] if build_on_close else []),
+    ]
+
+
 def test_opened_script_only_sets_favorites(recorded, tmp_path):
     calls, _toggles = recorded
     nuke.root()["name"].setValue(str(tmp_path / "sh010_comp_v001.nk"))
@@ -133,6 +167,7 @@ def test_opened_script_only_sets_favorites(recorded, tmp_path):
     pipeline._on_root_create()
 
     assert calls == ["set_favorites"]
+    assert os.environ.get("AYON_NUKE_INITIALIZED") == "True"
 
 
 def test_root_created_while_quitting_does_nothing(recorded):
