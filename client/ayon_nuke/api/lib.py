@@ -626,6 +626,25 @@ def read_avalon_data(node):
     return data
 
 
+def sanitize_node_name(name: str) -> str:
+    """Return `name` as a valid Nuke node name.
+
+    Nuke node names can only have letters, digits and underscores and can't
+    start with a digit. Other characters, like the `.` and `-` that folder
+    and product names may have, become underscores.
+
+    Examples:
+        >>> sanitize_node_name("renderMain_sh010.v2")
+        'renderMain_sh010_v2'
+        >>> sanitize_node_name("010_plate")
+        '_010_plate'
+    """
+    name = re.sub(r"[^A-Za-z0-9_]", "_", name)
+    if name[:1].isdigit():
+        name = f"_{name}"
+    return name
+
+
 def get_node_path(path, padding=4):
     """Get filename for the Nuke write with padded number as '#'
 
@@ -2512,6 +2531,9 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
             node['frame_range'].setValue(frame_range)
             node['frame_range_lock'].setValue(True)
 
+        if nuke.GUI and not frame_start <= nuke.frame() <= frame_end:
+            nuke.frame(frame_start)
+
         if not ASSIST:
             set_node_data(
                 self._root_node,
@@ -2607,7 +2629,8 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
         # add colorspace menu item
         self.set_colorspace()
 
-    def set_favorites(self):
+    @staticmethod
+    def set_favorites():
         from .utils import set_context_favorites, FavoriteDef
 
         work_dir = os.getenv("AYON_WORKDIR")
