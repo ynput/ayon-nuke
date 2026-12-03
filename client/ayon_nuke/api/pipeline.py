@@ -31,10 +31,18 @@ from ayon_core.pipeline import (
     get_current_task_name,
 )
 from ayon_core.pipeline.workfile import BuildWorkfile
-from ayon_core.pipeline.workfile.task_usage import (
-    install_task_usage_tracker,
-)
-from ayon_core.tools.task_in_use import install_task_in_use_notifier
+# TODO: Import directly once 'package.py' requires an ayon-core version
+#   with task in-use notification (ynput/ayon-core#2160). Until then the
+#   addon also works with older ayon-core versions.
+try:
+    from ayon_core.pipeline.workfile.task_usage import (
+        install_task_usage_tracker,
+    )
+    from ayon_core.tools.task_in_use import install_task_in_use_notifier
+    HAS_TASK_IN_USE = True
+except ImportError:
+    HAS_TASK_IN_USE = False
+
 from ayon_nuke import NUKE_ROOT_DIR
 
 # Function 'get_current_project_settings' was moved in ayon-core 1.5.1
@@ -155,8 +163,9 @@ class NukeHost(
         add_scripts_menu()
         add_scripts_gizmo()
 
-        install_task_in_use_notifier()
-        install_task_usage_tracker(self)
+        if HAS_TASK_IN_USE:
+            install_task_in_use_notifier()
+            install_task_usage_tracker(self)
 
         launch_workfiles_app()
 
