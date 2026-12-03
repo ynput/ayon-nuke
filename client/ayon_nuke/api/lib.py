@@ -2669,7 +2669,8 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
         # add colorspace menu item
         self.set_colorspace()
 
-    def set_favorites(self):
+    @staticmethod
+    def set_favorites():
         from .utils import set_context_favorites, FavoriteDef
 
         work_dir = os.getenv("AYON_WORKDIR")
