@@ -14,6 +14,8 @@ the settings, and the template as a new file only with
 `build_template_on_close_comp`.
 """
 
+import os
+
 import nuke
 import pytest
 
@@ -165,6 +167,7 @@ def test_opened_script_only_sets_favorites(recorded, tmp_path):
     pipeline._on_root_create()
 
     assert calls == ["set_favorites"]
+    assert os.environ.get("AYON_NUKE_INITIALIZED") == "True"
 
 
 def test_root_created_while_quitting_does_nothing(recorded):

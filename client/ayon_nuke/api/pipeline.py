@@ -299,6 +299,10 @@ def _on_root_create() -> None:
         elif on_script_create_settings["build_template_on_close_comp"]:
             trigger_on_new_file()
 
+    elif is_startup_root:
+        # Started with a workfile: New Comp should build as a new file.
+        os.environ["AYON_NUKE_INITIALIZED"] = "True"
+
 
 def start_workfile_template_builder() -> None:
     """Trigger workfile template builder when a new file is created."""
