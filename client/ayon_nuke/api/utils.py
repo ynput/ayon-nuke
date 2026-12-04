@@ -217,6 +217,69 @@ def clear_rendered_from_node(node: nuke.Node) -> None:
     log.error(f"Unsupported node class: `{node_class}`")
 
 
+def get_slate_marker_path(slate_filepath: str) -> str:
+    """Return the hidden sidecar path that marks an extracted slate."""
+    directory, filename = os.path.split(slate_filepath)
+    return os.path.join(directory, f".{filename}.ayon_slate")
+
+
+def mark_extracted_slate_file(slate_filepath: str) -> str | None:
+    """Leave a marker next to an extracted slate frame.
+
+    Args:
+        slate_filepath (str): Path to the extracted slate frame file.
+
+    Returns:
+        str | None: Path to the marker, or ``None`` if writing failed.
+    """
+    marker_path = get_slate_marker_path(slate_filepath)
+    if not os.path.exists(slate_filepath):
+        return None
+
+    try:
+        with open(marker_path, "w", encoding="utf-8"):
+            pass
+        # The marker has to be newer than the slate frame it marks.
+        os.utime(marker_path, None)
+    except OSError as exc:
+        log.warning(
+            "Failed to write slate marker `%s`: %s", marker_path, exc
+        )
+        return None
+
+    return marker_path
+
+
+def is_extracted_slate_file(
+    filepath: str,
+    existing_files: set[str] | None = None,
+) -> bool:
+    """Return whether ``filepath`` is still an extracted slate frame.
+
+    A real render written over the slate is newer than its marker, so the
+    frame is collected again.
+
+    Args:
+        filepath (str): Candidate frame file path.
+        existing_files (set[str] | None): Optional directory listing used
+            to skip filesystem lookups when no marker exists.
+    """
+    marker_path = get_slate_marker_path(filepath)
+    if (
+        existing_files is not None
+        and os.path.basename(marker_path) not in existing_files
+    ):
+        return False
+
+    try:
+        slate_stat = os.stat(filepath)
+        marker_stat = os.stat(marker_path)
+    except OSError:
+        return False
+
+    return slate_stat.st_mtime_ns <= marker_stat.st_mtime_ns
+
+
 @dataclass(frozen=True)
 class FavoriteDef:
     name: str

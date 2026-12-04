@@ -4,7 +4,10 @@ import clique
 import pyblish.api
 from ayon_core.pipeline import publish
 from ayon_nuke import api as napi
-from ayon_nuke.api.utils import get_write_frame_range
+from ayon_nuke.api.utils import (
+    get_write_frame_range,
+    is_extracted_slate_file,
+)
 
 import nuke  # noqa
 
@@ -486,11 +489,17 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
         seen_filenames = set()
         for frame in range(first_frame, last_frame + 1):
             filename = os.path.basename(node_file_knob.evaluate(frame))
-            if filename in existing_files:
-                rendered_frames.append(frame)
-                if filename not in seen_filenames:
-                    seen_filenames.add(filename)
-                    collected_frames.append(filename)
+            if filename not in existing_files:
+                continue
+            if is_extracted_slate_file(
+                os.path.join(output_dir, filename),
+                existing_files=existing_files,
+            ):
+                continue
+            rendered_frames.append(frame)
+            if filename not in seen_filenames:
+                seen_filenames.add(filename)
+                collected_frames.append(filename)
 
         if not rendered_frames:
             return [], None

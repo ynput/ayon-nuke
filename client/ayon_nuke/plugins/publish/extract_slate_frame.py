@@ -11,6 +11,7 @@ from ayon_nuke.api import (
     duplicate_node,
     duplicate_viewer_input_process_node
 )
+from ayon_nuke.api.utils import mark_extracted_slate_file
 
 
 class ExtractSlateFrame(publish.Extractor):
@@ -314,6 +315,20 @@ class ExtractSlateFrame(publish.Extractor):
         slate_filename = os.path.basename(
             write_node["file"].evaluate(slate_first_frame))
 
+        if slate_filename != first_filename:
+            output_dir = os.path.dirname(instance.data["path"])
+            slate_filepath = os.path.normpath(
+                os.path.join(output_dir, slate_filename)
+            )
+            if os.path.isfile(slate_filepath):
+                marker_path = mark_extracted_slate_file(slate_filepath)
+                cleanup_paths = instance.context.data.setdefault(
+                    "cleanupFullPaths", []
+                )
+                for path in (slate_filepath, marker_path):
+                    if path and path not in cleanup_paths:
+                        cleanup_paths.append(path)
+
         # Find matching representation based on first filename
         matching_repre = None
         is_sequence = None
@@ -342,8 +357,9 @@ class ExtractSlateFrame(publish.Extractor):
         # Add frame to matching representation files
         if not is_sequence:
             matching_repre["files"] = [first_filename, slate_filename]
-        elif slate_filename not in matching_repre["files"]:
-            matching_repre["files"].insert(0, slate_filename)
+        else:
+            if slate_filename not in matching_repre["files"]:
+                matching_repre["files"].insert(0, slate_filename)
             matching_repre["frameStart"] = (
                 "{{:0>{}}}"
                 .format(len(str(last_frame)))

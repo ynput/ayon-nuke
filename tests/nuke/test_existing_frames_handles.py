@@ -490,3 +490,215 @@ def test_slate_renders_before_first_collected_frame_in_nuke(
     ]
     assert int(repre["frameStart"]) == FRAME_START - 1
     assert repre["data"]["slateFrames"] == 1
+
+
+def test_republishing_same_directory_with_slate_keeps_range_and_handles(
+    handled_shot, tmp_path, monkeypatch
+):
+    """Republishing with a leftover slate keeps the same range and handles."""
+    render_dir = tmp_path / "renders"
+    render_dir.mkdir()
+    group, _, slate_node = _make_render_group(
+        render_dir / "renderMain.####.exr", with_slate=True
+    )
+    nuke.execute(group.name(), FRAME_START, FRAME_END)
+
+    bake_presets = {
+        "baked": {
+            "bake_viewer_process": False,
+            "bake_viewer_input_process": False,
+        }
+    }
+    monkeypatch.setattr(ValidateRenderedFrames, "log", _Log(), raising=False)
+    monkeypatch.setattr(ExtractSlateFrame, "log", _Log(), raising=False)
+
+    # First publish extracts the slate frame at 1000 and marks it.
+    instance1 = _make_instance(
+        group,
+        render_target="frames",
+        slate_node=slate_node,
+        slate_gen=True,
+    )
+    _run_collect_writes(monkeypatch, instance1)
+    ValidateRenderedFrames().process(instance1)
+    instance1.data["bakePresets"] = bake_presets
+    ExtractSlateFrame().process(instance1)
+
+    expected_slate_exr = render_dir / f"renderMain.{FRAME_START - 1:04d}.exr"
+    assert expected_slate_exr.is_file()
+    cleanup_paths = [
+        os.path.normpath(p)
+        for p in instance1.context.data["cleanupFullPaths"]
+    ]
+    assert os.path.normpath(str(expected_slate_exr)) in cleanup_paths
+
+    repre1 = instance1.data["representations"][0]
+    expected_files = [
+        f"renderMain.{frame:04d}.exr"
+        for frame in range(FRAME_START - 1, FRAME_END + 1)
+    ]
+    assert repre1["files"] == expected_files
+    assert int(repre1["frameStart"]) == FRAME_START - 1
+    assert repre1["data"]["slateFrames"] == 1
+
+    # Second publish on the same directory (simulating failed cleanup or
+    # persistent stagingDir) must keep identical range, handles, review and
+    # slate frame rather than drifting to 999.
+    instance2 = _make_instance(
+        group,
+        render_target="frames",
+        slate_node=slate_node,
+        slate_gen=True,
+    )
+    _run_collect_writes(monkeypatch, instance2)
+    ValidateRenderedFrames().process(instance2)
+
+    for key in (
+        "frameStart",
+        "frameEnd",
+        "handleStart",
+        "handleEnd",
+        "frameStartHandle",
+        "frameEndHandle",
+    ):
+        assert instance2.data[key] == instance1.data[key]
+
+    instance2.data["stagingDir"] = _posix(render_dir)
+
+    class _DummyPlugin:
+        log = _Log()
+        viewer_lut_raw = True
+
+    exporter = ExporterReviewMov(
+        _DummyPlugin(),
+        instance2,
+        name="baked",
+        write_knobs={"file_type": "mov", "custom": []},
+        multiple_presets=False,
+    )
+    assert (exporter.first_frame, exporter.last_frame) == (
+        FRAME_START,
+        FRAME_END,
+    )
+
+    instance2.data["bakePresets"] = bake_presets
+    ExtractSlateFrame().process(instance2)
+
+    shifted_slate = render_dir / f"renderMain.{FRAME_START - 2:04d}.exr"
+    assert not shifted_slate.exists()
+    assert expected_slate_exr.is_file()
+
+    repre2 = instance2.data["representations"][0]
+    assert repre2["files"] == repre1["files"]
+    assert int(repre2["frameStart"]) == FRAME_START - 1
+    assert repre2["data"]["slateFrames"] == 1
+
+    # Running ExplicitCleanUp removes the extracted slate and its marker
+    # while leaving the rendered sequence untouched for a third publish.
+    for path in instance2.context.data["cleanupFullPaths"]:
+        if os.path.isfile(path):
+            os.remove(path)
+
+    assert not expected_slate_exr.exists()
+    for frame in range(FRAME_START, FRAME_END + 1):
+        assert (render_dir / f"renderMain.{frame:04d}.exr").is_file()
+
+    instance3 = _make_instance(
+        group,
+        render_target="frames",
+        slate_node=slate_node,
+        slate_gen=True,
+    )
+    _run_collect_writes(monkeypatch, instance3)
+    assert (
+        instance3.data["frameStart"],
+        instance3.data["frameEnd"],
+        instance3.data["handleStart"],
+        instance3.data["handleEnd"],
+        instance3.data["frameStartHandle"],
+        instance3.data["frameEndHandle"],
+    ) == (FRAME_START, FRAME_END, 0, 0, FRAME_START, FRAME_END)
+
+
+def test_republishing_without_slate_skips_leftover_extracted_slate(
+    handled_shot, tmp_path, monkeypatch
+):
+    """Leftover extracted slate frame is ignored when republishing unslated."""
+    render_dir = tmp_path / "renders"
+    render_dir.mkdir()
+    group, _, slate_node = _make_render_group(
+        render_dir / "renderMain.####.exr", with_slate=True
+    )
+    nuke.execute(group.name(), FRAME_START, FRAME_END)
+
+    monkeypatch.setattr(ValidateRenderedFrames, "log", _Log(), raising=False)
+    monkeypatch.setattr(ExtractSlateFrame, "log", _Log(), raising=False)
+
+    instance1 = _make_instance(
+        group,
+        render_target="frames",
+        slate_node=slate_node,
+        slate_gen=True,
+    )
+    _run_collect_writes(monkeypatch, instance1)
+    instance1.data["bakePresets"] = {
+        "baked": {
+            "bake_viewer_process": False,
+            "bake_viewer_input_process": False,
+        }
+    }
+    ExtractSlateFrame().process(instance1)
+
+    instance2 = _make_instance(group, render_target="frames")
+    _run_collect_writes(monkeypatch, instance2)
+    ValidateRenderedFrames().process(instance2)
+
+    assert instance2.data["handleStart"] == 0
+    assert instance2.data["frameStartHandle"] == FRAME_START
+    assert instance2.data["representations"][0]["files"] == [
+        f"renderMain.{frame:04d}.exr"
+        for frame in range(FRAME_START, FRAME_END + 1)
+    ]
+
+
+def test_rerendering_handle_over_leftover_slate_restores_handle(
+    handled_shot, tmp_path, monkeypatch
+):
+    """Overwriting a leftover slate with a real render collects it again."""
+    render_dir = tmp_path / "renders"
+    render_dir.mkdir()
+    group, _, slate_node = _make_render_group(
+        render_dir / "renderMain.####.exr", with_slate=True
+    )
+    nuke.execute(group.name(), FRAME_START, FRAME_END)
+
+    monkeypatch.setattr(ExtractSlateFrame, "log", _Log(), raising=False)
+
+    instance1 = _make_instance(
+        group,
+        render_target="frames",
+        slate_node=slate_node,
+        slate_gen=True,
+    )
+    _run_collect_writes(monkeypatch, instance1)
+    instance1.data["bakePresets"] = {
+        "baked": {
+            "bake_viewer_process": False,
+            "bake_viewer_input_process": False,
+        }
+    }
+    ExtractSlateFrame().process(instance1)
+
+    # Artist re-renders frame 1000 as a real head handle over the old slate.
+    slate_path = render_dir / f"renderMain.{FRAME_START - 1:04d}.exr"
+    nuke.execute(group.name(), FRAME_START - 1, FRAME_START - 1)
+    stat = os.stat(slate_path)
+    os.utime(slate_path, (stat.st_atime, stat.st_mtime + 2))
+
+    instance2 = _make_instance(group, render_target="frames")
+    _run_collect_writes(monkeypatch, instance2)
+
+    assert instance2.data["frameStartHandle"] == FRAME_START - 1
+    assert instance2.data["handleStart"] == 1
+    assert instance2.data["frameStart"] == FRAME_START
+    assert instance2.data["frameEnd"] == FRAME_END
