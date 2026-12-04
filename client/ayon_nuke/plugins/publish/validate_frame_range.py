@@ -37,21 +37,13 @@ class ValidateFrameRange(
         if not self.is_active(instance.data):
             return
 
-        write_node = instance.data["transientData"]["writeNode"]
-        if write_node is not None:
-            current = get_write_frame_range(write_node)
-        elif "frameStartHandle" in instance.data:
-            current = (
-                int(instance.data["frameStartHandle"]),
-                int(instance.data["frameEndHandle"]),
-            )
-        else:
-            self.log.debug(
-                "Skipping instance without a collected frame range."
-            )
+        write_node = instance.data["transientData"].get("writeNode")
+        if write_node is None:
+            self.log.debug("Skipping instance without a Write node.")
             return
 
         expected = self.get_expected_frame_range(instance)
+        current = get_write_frame_range(write_node)
         if current == expected:
             return
 
