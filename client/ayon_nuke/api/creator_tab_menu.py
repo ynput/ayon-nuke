@@ -4,13 +4,15 @@ Nuke's Tab menu searches the commands of the Nodes toolbar, so each manual
 creator gets a "Create <label>" command in an AYON menu of that toolbar.
 The command asks for a variant and creates the instance with the current
 node selection, like the Publisher's Create tab does. The menu also has
-a command to create a workfile template placeholder.
+a command to create a workfile template placeholder and a submenu with the
+Custom Tools.
 """
 from __future__ import annotations
 
 import re
 
 import nuke
+from qtpy import QtWidgets
 
 from ayon_core.pipeline import registered_host
 from ayon_core.pipeline.create import (
@@ -34,8 +36,13 @@ def _get_create_context() -> CreateContext:
     return create_context
 
 
-def install():
-    """Add the AYON create commands to the Nodes toolbar."""
+def install(scripts_menu: QtWidgets.QMenu | None):
+    """Add the AYON create commands and Custom Tools to the Nodes toolbar.
+
+    Args:
+        scripts_menu (QtWidgets.QMenu | None): The Custom Tools menu whose
+            actions to list too.
+    """
     create_context = _get_create_context()
     icon = get_ayon_icon_filepath()
     menu = nuke.menu("Nodes").addMenu(MENU_LABEL, icon=icon)
@@ -58,6 +65,16 @@ def install():
         create_placeholder,
         icon=icon,
     )
+
+    if scripts_menu is None:
+        return
+
+    from scriptsmenu.action import Action
+
+    tools_menu = menu.addMenu(scripts_menu.title(), icon=icon)
+    for action in scripts_menu.actions():
+        if isinstance(action, Action):
+            tools_menu.addCommand(action.text(), action.trigger)
 
 
 def create_interactive(creator_identifier: str):

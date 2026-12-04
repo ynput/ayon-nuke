@@ -3112,7 +3112,12 @@ def prompt_reset_context():
         dialog.deleteLater()
 
 
-def add_scripts_menu():
+def add_scripts_menu() -> QtWidgets.QMenu | None:
+    """Build the Custom Tools menu from the project settings.
+
+    Returns:
+        QtWidgets.QMenu | None: The menu, or None when it was not built.
+    """
     try:
         from . import launchfornuke
     except ImportError:
@@ -3137,6 +3142,7 @@ def add_scripts_menu():
 
     # apply configuration
     studio_menu.build_from_configuration(studio_menu, config)
+    return studio_menu
 
 
 def add_scripts_gizmo():
