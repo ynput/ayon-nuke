@@ -10,6 +10,7 @@ from ayon_nuke.api.lib import (
     maintained_selection,
     reset_selection,
     select_nodes,
+    sanitize_node_name,
 )
 from ayon_nuke.api.command import undo_chunk
 from ayon_nuke.api import (
@@ -281,7 +282,7 @@ class LoadBackdropNodes(load.LoaderPlugin):
         bdn["bdwidth"].setValue(bdwidth)
         bdn["bdheight"].setValue(bdheight)
 
-        bdn.setName(object_name)
+        bdn.setName(sanitize_node_name(object_name))
         bdn["label"].setValue(
             f"Version tracked frame: \n`{object_name}`\n\n"
             "PLEASE DO NOT REMOVE OR MOVE \nANYTHING FROM THIS FRAME!"
