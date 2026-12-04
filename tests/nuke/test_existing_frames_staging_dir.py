@@ -22,6 +22,7 @@ import pytest
 from ayon_nuke.api import lib, plugin
 from ayon_nuke.plugins.publish import increment_write_node
 from ayon_nuke.plugins.publish.collect_writes import CollectNukeWrites
+from ayon_nuke.plugins.publish.extract_slate_frame import ExtractSlateFrame
 from ayon_nuke.plugins.publish.increment_write_node import (
     IncrementWriteNodePath,
 )
@@ -60,12 +61,19 @@ def shot(tmp_path):
     write_path = _posix(render_dir / "renderMain_v001.####.exr")
 
     nuke.endGroup()
-    group = nuke.nodes.Group(name="renderMain")
-    group.begin()
     source = nuke.nodes.CheckerBoard2()
-    write = nuke.nodes.Write(inputs=[source])
+    # The slate node of the instance, upstream of the render group.
+    slate = nuke.nodes.NoOp(name="Slate_1", inputs=[source])
+    for knob_name in (
+        "f_submission_note", "f_submitting_for", "f_vfx_scope_of_work"
+    ):
+        slate.addKnob(nuke.String_Knob(knob_name, knob_name, ""))
+    group = nuke.nodes.Group(name="renderMain", inputs=[slate])
+    group.begin()
+    write = nuke.nodes.Write(inputs=[nuke.nodes.Input()])
     write["file"].setValue(write_path)
     write["file_type"].setValue("exr")
+    nuke.nodes.Output(inputs=[write])
     group.end()
     nuke.execute(write, FIRST, LAST)
     # Nuke keeps `####` as `%04d`, compare with what the knob holds.
@@ -74,6 +82,7 @@ def shot(tmp_path):
     return types.SimpleNamespace(
         workfile=workfile,
         group=group,
+        slate=slate,
         write=write,
         write_path=write_path,
         render_dir=_posix(render_dir),
@@ -84,7 +93,7 @@ def shot(tmp_path):
     )
 
 
-def make_instance(shot, render_target, custom=True):
+def make_instance(shot, render_target, custom=True, slate=False):
     """A render instance as the collectors before CollectNukeWrites leave it.
 
     The custom staging dir is the folder the Write node renders into.
@@ -94,10 +103,15 @@ def make_instance(shot, render_target, custom=True):
         "currentFile": shot.workfile,
         "handleStart": 0,
         "handleEnd": 0,
+        "frameStart": FIRST,
+        "frameEnd": LAST,
+        "fps": 24.0,
+        "project_settings": {},
     })
     instance = context.create_instance("renderMain")
     instance.data.update({
         "name": "renderMain",
+        "productName": "renderMain",
         "productBaseType": "render",
         "families": ["render"],
         "render_target": render_target,
@@ -105,7 +119,16 @@ def make_instance(shot, render_target, custom=True):
         "stagingDir_is_custom": custom,
         "representations": [],
         "transientData": {"node": shot.group},
+        "comment": "",
+        "anatomyData": {},
     })
+    if slate:
+        instance.data.update({
+            "families": ["render", "slate"],
+            "slate_gen": True,
+            "slate": True,
+            "slateNode": shot.slate,
+        })
     return instance
 
 
@@ -123,6 +146,9 @@ def collect(monkeypatch):
     )
 
     def _collect(instance):
+        # Every collect is a new publish (#461 drops the cache itself).
+        CollectNukeWrites._write_nodes.clear()
+        CollectNukeWrites._frame_ranges.clear()
         CollectNukeWrites().process(instance)
         return instance
 
@@ -254,3 +280,88 @@ def test_post_version_up(shot, monkeypatch, render_target, synced):
         expected = expected.replace("v001", "v012")
     assert shot.write["file"].value() == expected
     assert bool(saves) is synced
+
+
+# -- In Nuke: the review mov and the slate frame -----------------------------
+
+
+class _ReviewPlugin:
+    log = logging.getLogger(__name__)
+    viewer_lut_raw = True
+
+
+def test_review_mov_is_baked_next_to_the_existing_frames(
+    shot, collect, monkeypatch
+):
+    """Nuke bakes the review from the existing frames, into their folder.
+
+    The baking Write pointed at the workfile version folder before, which
+    does not exist: "Write1: unable to open file".
+    """
+    monkeypatch.setattr(
+        plugin, "get_colorspace_settings_from_publish_context",
+        lambda *args, **kwargs: (None, None),
+    )
+    monkeypatch.setattr(
+        plugin, "set_colorspace_data_to_representation",
+        lambda *args, **kwargs: None,
+    )
+    instance = collect(make_instance(shot, "frames"))
+    instance.context.data["project_settings"] = {
+        "nuke": {"imageio": {
+            "baking_target": {"enabled": False},
+            "viewer": {"display": "", "view": ""},
+        }}
+    }
+    exporter = plugin.ExporterReviewMov(
+        _ReviewPlugin(),
+        instance,
+        name="baked",
+        write_knobs={"file_type": "mov", "custom": []},
+        multiple_presets=False,
+    )
+
+    data = exporter.generate_mov(
+        delete=False,
+        read_raw=False,
+        bake_viewer_process=False,
+        bake_viewer_input_process=False,
+        colorspace_override={"enabled": False},
+        reformat_nodes_config={"enabled": False},
+        fill_missing_frames="0",  # fails if a frame cannot be read
+    )
+
+    repre = data["representations"][0]
+    assert _norm(repre["stagingDir"]) == _norm(shot.render_dir)
+    assert os.path.isfile(os.path.join(shot.render_dir, repre["files"]))
+    assert not os.path.exists(shot.synced_dir)
+
+
+def test_slate_is_extracted_next_to_the_existing_frames(
+    shot, collect, monkeypatch
+):
+    """The slate frame is rendered into the folder of the existing frames.
+
+    A republish collects the frames and that slate from the same folder.
+    """
+    monkeypatch.setattr(
+        ExtractSlateFrame, "log", logging.getLogger(__name__), raising=False
+    )
+    slate_frame = f"renderMain_v001.{FIRST - 1}.exr"
+
+    for _ in range(2):
+        instance = collect(make_instance(shot, "frames", slate=True))
+        instance.data["bakePresets"] = {
+            "baked": {
+                "bake_viewer_process": False,
+                "bake_viewer_input_process": False,
+            }
+        }
+        ExtractSlateFrame().process(instance)
+
+        repre = instance.data["representations"][0]
+        assert _norm(repre["stagingDir"]) == _norm(shot.render_dir)
+        assert sorted(repre["files"]) == [slate_frame] + shot.frames
+
+    assert os.path.isfile(os.path.join(shot.render_dir, slate_frame))
+    assert not os.path.exists(shot.synced_dir)
