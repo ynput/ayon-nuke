@@ -3,6 +3,7 @@ import os
 import pyblish.api
 from ayon_core.pipeline import publish
 from ayon_nuke import api as napi
+from ayon_nuke.api import traits as nuke_traits
 from ayon_nuke.api.utils import get_write_frame_range
 
 import nuke  # noqa
@@ -51,6 +52,11 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
             )
             return
 
+        # Render targets processed inside Nuke publish trait representations
+        instance.data[nuke_traits.INSTANCE_DATA_KEY] = (
+            render_target in nuke_traits.TRAIT_RENDER_TARGETS
+        )
+
         # get colorspace and add to version data
         colorspace = napi.get_colorspace_from_node(write_node)
 
@@ -82,6 +88,12 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
         """
         collected_frames = self._get_collected_frames(instance)
 
+        if nuke_traits.uses_trait_representations(instance):
+            self._add_existing_frames_trait_representation(
+                instance, collected_frames, colorspace
+            )
+            return collected_frames
+
         representation = self._get_existing_frames_representation(
             instance, collected_frames
         )
@@ -97,6 +109,33 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
         instance.data["representations"].append(representation)
 
         return collected_frames
+
+    def _add_existing_frames_trait_representation(
+        self, instance, collected_frames, colorspace
+    ):
+        """Add trait representation of existing frames to instance.
+
+        Nothing is added when there are no frames, 'ValidateRenderedFrames'
+        reports that.
+
+        Args:
+            instance (pyblish.api.Instance): pyblish instance
+            collected_frames (list): collected frames
+            colorspace (str): colorspace
+        """
+        if not collected_frames:
+            return
+
+        write_node = self._write_node_helper(instance)
+        output_dir = os.path.dirname(nuke.filename(write_node))
+        representation = nuke_traits.create_write_representation(
+            instance,
+            write_node,
+            list(collected_frames),
+            output_dir,
+            colorspace=colorspace,
+        )
+        publish.add_trait_representations(instance, [representation])
 
     def _set_expected_files(self, instance, collected_frames):
         """Set expected files to instance data.
