@@ -10,6 +10,7 @@ Custom Tools.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import nuke
 from qtpy import QtWidgets
@@ -44,7 +45,7 @@ def install(scripts_menu: QtWidgets.QMenu | None):
             actions to list too.
     """
     create_context = _get_create_context()
-    icon = get_ayon_icon_filepath()
+    icon = Path(get_ayon_icon_filepath()).as_posix()
     menu = nuke.menu("Nodes").addMenu(MENU_LABEL, icon=icon)
     creators = sorted(
         create_context.manual_creators.values(),
