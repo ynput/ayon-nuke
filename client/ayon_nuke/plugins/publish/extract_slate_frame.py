@@ -315,19 +315,14 @@ class ExtractSlateFrame(publish.Extractor):
         slate_filename = os.path.basename(
             write_node["file"].evaluate(slate_first_frame))
 
-        if slate_filename != first_filename:
-            output_dir = os.path.dirname(instance.data["path"])
-            slate_filepath = os.path.normpath(
-                os.path.join(output_dir, slate_filename)
-            )
-            if os.path.isfile(slate_filepath):
-                marker_path = mark_extracted_slate_file(slate_filepath)
-                cleanup_paths = instance.context.data.setdefault(
-                    "cleanupFullPaths", []
-                )
-                for path in (slate_filepath, marker_path):
-                    if path and path not in cleanup_paths:
-                        cleanup_paths.append(path)
+        slate_path = os.path.join(
+            os.path.dirname(instance.data["path"]), slate_filename)
+        if slate_filename != first_filename and os.path.isfile(slate_path):
+            # A later publish of the same folder must not take the slate for
+            # a rendered frame; both files are removed after publishing.
+            marker_path = mark_extracted_slate_file(slate_path)
+            instance.context.data.setdefault("cleanupFullPaths", []).extend(
+                path for path in (slate_path, marker_path) if path)
 
         # Find matching representation based on first filename
         matching_repre = None
