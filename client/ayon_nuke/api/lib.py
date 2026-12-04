@@ -2596,21 +2596,25 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
             log.error(msg)
             nuke.message(msg)
 
-        existing_format = None
+        root_format = None
         for format in nuke.formats():
             if format_data["name"] == format.name():
-                existing_format = format
+                root_format = format
                 break
 
-        if existing_format:
-            # Enforce existing format to be correct.
-            existing_format.setWidth(format_data["width"])
-            existing_format.setHeight(format_data["height"])
-            existing_format.setPixelAspect(format_data["pixel_aspect"])
-        else:
-            format_string = self.make_format_string(**format_data)
+        if root_format is None:
+            # Nuke parses decimals in a format string with the process
+            # locale, so the pixel aspect is set on the format instead.
+            # The whole number keeps a name like `2024_show` from being
+            # read as the pixel aspect.
+            format_string = "{width} {height} 1 {name}".format(**format_data)
             log.info("Creating new format: {}".format(format_string))
-            nuke.addFormat(format_string)
+            root_format = nuke.addFormat(format_string)
+
+        # Enforce the format to be correct.
+        root_format.setWidth(format_data["width"])
+        root_format.setHeight(format_data["height"])
+        root_format.setPixelAspect(format_data["pixel_aspect"])
 
         try:
             nuke.root()["format"].setValue(format_data["name"])
