@@ -6,6 +6,7 @@ from ayon_core.pipeline.publish import (
     PublishValidationError,
     RepairAction,
 )
+from ayon_nuke.api.utils import get_write_frame_range
 
 
 class ValidateFrameRange(
@@ -36,17 +37,13 @@ class ValidateFrameRange(
         if not self.is_active(instance.data):
             return
 
-        if "frameStartHandle" not in instance.data:
-            self.log.debug(
-                "Skipping instance without a collected frame range."
-            )
+        write_node = instance.data["transientData"].get("writeNode")
+        if write_node is None:
+            self.log.debug("Skipping instance without a Write node.")
             return
 
         expected = self.get_expected_frame_range(instance)
-        current = (
-            int(instance.data["frameStartHandle"]),
-            int(instance.data["frameEndHandle"]),
-        )
+        current = get_write_frame_range(write_node)
         if current == expected:
             return
 
