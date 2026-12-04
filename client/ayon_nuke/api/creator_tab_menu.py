@@ -3,7 +3,8 @@
 Nuke's Tab menu searches the commands of the Nodes toolbar, so each manual
 creator gets a "Create <label>" command in an AYON menu of that toolbar.
 The command asks for a variant and creates the instance with the current
-node selection, like the Publisher's Create tab does.
+node selection, like the Publisher's Create tab does. The menu also has
+a command to create a workfile template placeholder.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from ayon_core.pipeline.create import (
 from ayon_core.resources import get_ayon_icon_filepath
 
 from .lib import MENU_LABEL
+from .workfile_template_builder import create_placeholder
 
 _VARIANT_REGEX = re.compile(rf"^[{PRODUCT_NAME_ALLOWED_SYMBOLS}]+$")
 
@@ -33,7 +35,7 @@ def _get_create_context() -> CreateContext:
 
 
 def install():
-    """Add a "Create <label>" command per creator to the Nodes toolbar."""
+    """Add the AYON create commands to the Nodes toolbar."""
     create_context = _get_create_context()
     icon = get_ayon_icon_filepath()
     menu = nuke.menu("Nodes").addMenu(MENU_LABEL, icon=icon)
@@ -49,6 +51,13 @@ def install():
             ),
             icon=icon,
         )
+
+    menu.addSeparator()
+    menu.addCommand(
+        "Create Workfile Template Placeholder...",
+        create_placeholder,
+        icon=icon,
+    )
 
 
 def create_interactive(creator_identifier: str):
