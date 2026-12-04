@@ -198,6 +198,21 @@ def _rendered_slate_shot(tmp_path):
     return render_dir, group, slate_node
 
 
+class _DummyPlugin:
+    log = _Log()
+    viewer_lut_raw = True
+
+
+def _review_exporter(instance):
+    return ExporterReviewMov(
+        _DummyPlugin(),
+        instance,
+        name="baked",
+        write_knobs={"file_type": "mov", "custom": []},
+        multiple_presets=False,
+    )
+
+
 def _extract_slate(monkeypatch, instance):
     monkeypatch.setattr(ExtractSlateFrame, "log", _Log(), raising=False)
     instance.data["bakePresets"] = {
@@ -415,17 +430,7 @@ def test_review_renders_mov_without_reading_missing_handles(
         }
     }
 
-    class _DummyPlugin:
-        log = _Log()
-        viewer_lut_raw = True
-
-    data = ExporterReviewMov(
-        _DummyPlugin(),
-        instance,
-        name="baked",
-        write_knobs={"file_type": "mov", "custom": []},
-        multiple_presets=False,
-    ).generate_mov(
+    data = _review_exporter(instance).generate_mov(
         delete=False,
         read_raw=False,
         bake_viewer_process=False,
@@ -449,9 +454,14 @@ def test_review_renders_mov_without_reading_missing_handles(
 def test_republishing_with_leftover_slate_keeps_range_and_slate_frame(
     handled_shot, tmp_path, monkeypatch
 ):
-    """The slate goes to 1000 (not 992) and a republish does not shift it."""
+    """The slate goes to 1000 (not 992) and a republish does not shift it.
+
+    Validate Rendered Frames runs as in production, so the review reads
+    the collection, which includes the leftover slate on the republish.
+    """
     render_dir, group, slate_node = _rendered_slate_shot(tmp_path)
     slate_exr = render_dir / f"renderMain.{FRAME_START - 1:04d}.exr"
+    monkeypatch.setattr(ValidateRenderedFrames, "log", _Log(), raising=False)
 
     publishes = []
     for _ in range(2):
@@ -462,6 +472,14 @@ def test_republishing_with_leftover_slate_keeps_range_and_slate_frame(
             slate_gen=True,
         )
         _run_collect_writes(monkeypatch, instance)
+        ValidateRenderedFrames().process(instance)
+        assert instance.data["collection"]
+        instance.data["stagingDir"] = _posix(render_dir)
+        exporter = _review_exporter(instance)
+        assert (exporter.first_frame, exporter.last_frame) == (
+            FRAME_START,
+            FRAME_END,
+        )
         _extract_slate(monkeypatch, instance)
         publishes.append(instance)
 
