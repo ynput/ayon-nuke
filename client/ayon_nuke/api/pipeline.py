@@ -35,12 +35,15 @@ from ayon_core.pipeline.workfile import BuildWorkfile
 #   with task in-use notification (ynput/ayon-core#2160). Until then the
 #   addon also works with older ayon-core versions.
 try:
+    from ayon_core.host import ITaskInUseHost
     from ayon_core.pipeline.workfile.task_usage import (
         install_task_usage_tracker,
     )
-    from ayon_core.tools.task_in_use import install_task_in_use_notifier
     HAS_TASK_IN_USE = True
 except ImportError:
+    class ITaskInUseHost:
+        """Interface is not available in older ayon-core versions."""
+
     HAS_TASK_IN_USE = False
 
 from ayon_nuke import NUKE_ROOT_DIR
@@ -109,7 +112,7 @@ if os.getenv("PYBLISH_GUI", None):
 
 
 class NukeHost(
-    HostBase, IWorkfileHost, ILoadHost, IPublishHost
+    HostBase, IWorkfileHost, ILoadHost, IPublishHost, ITaskInUseHost
 ):
     name = "nuke"
     about_to_save = False
@@ -164,7 +167,6 @@ class NukeHost(
         add_scripts_gizmo()
 
         if HAS_TASK_IN_USE:
-            install_task_in_use_notifier()
             install_task_usage_tracker(self)
 
         launch_workfiles_app()
