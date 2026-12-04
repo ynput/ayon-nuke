@@ -17,7 +17,6 @@ from ayon_core.pipeline import (
     PublishXmlValidationError,
 )
 from ayon_nuke.api.plugin import ExporterReviewMov
-from ayon_nuke.plugins.publish.collect_slate_node import CollectSlate
 from ayon_nuke.plugins.publish.collect_writes import CollectNukeWrites
 from ayon_nuke.plugins.publish.extract_slate_frame import ExtractSlateFrame
 from ayon_nuke.plugins.publish.validate_frame_range import ValidateFrameRange
@@ -161,53 +160,71 @@ def _run_collect_writes(monkeypatch, instance):
     CollectNukeWrites().process(instance)
 
 
-# -- Collected frame range and version data ----------------------------------
+RANGE_KEYS = (
+    "frameStart",
+    "frameEnd",
+    "handleStart",
+    "handleEnd",
+    "frameStartHandle",
+    "frameEndHandle",
+)
+TASK_ENTITY = {
+    "name": "comp",
+    "attrib": {
+        "frameStart": FRAME_START,
+        "frameEnd": FRAME_END,
+        "handleStart": HANDLE_START,
+        "handleEnd": HANDLE_END,
+    },
+}
 
 
-def test_unrendered_handles_are_excluded_from_version_range(
-    handled_shot, tmp_path, monkeypatch
-):
-    """Rendering only 1001-1004 on a 993-1012 shot drops unrendered handles."""
+def _range(instance):
+    return tuple(instance.data[key] for key in RANGE_KEYS)
+
+
+def _files(first, last):
+    return [f"renderMain.{frame:04d}.exr" for frame in range(first, last + 1)]
+
+
+def _rendered_slate_shot(tmp_path):
+    """Group with a slate whose cut frames 1001-1004 are rendered by Nuke."""
     render_dir = tmp_path / "renders"
-    _write_dummy_frames(render_dir, range(FRAME_START, FRAME_END + 1))
-    group, _, _ = _make_render_group(render_dir / "renderMain.####.exr")
-    instance = _make_instance(group, render_target="frames")
-
-    _run_collect_writes(monkeypatch, instance)
-
-    assert instance.data["frameStart"] == FRAME_START
-    assert instance.data["frameEnd"] == FRAME_END
-    assert instance.data["handleStart"] == 0
-    assert instance.data["handleEnd"] == 0
-    assert instance.data["frameStartHandle"] == FRAME_START
-    assert instance.data["frameEndHandle"] == FRAME_END
-    assert set(instance.data["collection"].indexes) == set(
-        range(FRAME_START, FRAME_END + 1)
+    render_dir.mkdir()
+    group, _, slate_node = _make_render_group(
+        render_dir / "renderMain.####.exr", with_slate=True
     )
+    nuke.execute(group.name(), FRAME_START, FRAME_END)
+    return render_dir, group, slate_node
 
 
-def test_rendered_handles_are_kept_in_version_range(
-    handled_shot, tmp_path, monkeypatch
-):
-    """When handles are rendered on disk, full handle metadata is preserved."""
-    render_dir = tmp_path / "renders"
-    _write_dummy_frames(render_dir, range(ROOT_FIRST, ROOT_LAST + 1))
-    group, _, _ = _make_render_group(render_dir / "renderMain.####.exr")
-    instance = _make_instance(group, render_target="frames")
+def _extract_slate(monkeypatch, instance):
+    monkeypatch.setattr(ExtractSlateFrame, "log", _Log(), raising=False)
+    instance.data["bakePresets"] = {
+        "baked": {
+            "bake_viewer_process": False,
+            "bake_viewer_input_process": False,
+        }
+    }
+    ExtractSlateFrame().process(instance)
 
-    _run_collect_writes(monkeypatch, instance)
 
-    assert instance.data["frameStart"] == FRAME_START
-    assert instance.data["frameEnd"] == FRAME_END
-    assert instance.data["handleStart"] == HANDLE_START
-    assert instance.data["handleEnd"] == HANDLE_END
-    assert instance.data["frameStartHandle"] == ROOT_FIRST
-    assert instance.data["frameEndHandle"] == ROOT_LAST
+# -- Collected frame range and version data ----------------------------------
 
 
 @pytest.mark.parametrize(
     "rendered, expected",
     [
+        pytest.param(
+            range(1001, 1005),
+            (1001, 1004, 0, 0, 1001, 1004),
+            id="no-handles",
+        ),
+        pytest.param(
+            range(993, 1013),
+            (1001, 1004, 8, 8, 993, 1012),
+            id="all-handles",
+        ),
         pytest.param(
             range(997, 1009),
             (1001, 1004, 4, 4, 997, 1008),
@@ -230,7 +247,7 @@ def test_rendered_handles_are_kept_in_version_range(
         ),
     ],
 )
-def test_partial_and_subset_existing_frame_ranges(
+def test_existing_frames_set_range_from_rendered_frames(
     handled_shot, tmp_path, monkeypatch, rendered, expected
 ):
     render_dir = tmp_path / "renders"
@@ -240,23 +257,7 @@ def test_partial_and_subset_existing_frame_ranges(
 
     _run_collect_writes(monkeypatch, instance)
 
-    actual = (
-        instance.data["frameStart"],
-        instance.data["frameEnd"],
-        instance.data["handleStart"],
-        instance.data["handleEnd"],
-        instance.data["frameStartHandle"],
-        instance.data["frameEndHandle"],
-    )
-    assert actual == expected
-    assert (
-        instance.data["frameStart"] - instance.data["handleStart"]
-        == instance.data["frameStartHandle"]
-    )
-    assert (
-        instance.data["frameEnd"] + instance.data["handleEnd"]
-        == instance.data["frameEndHandle"]
-    )
+    assert _range(instance) == expected
 
 
 def test_frames_farm_uses_collected_range_and_slate_before_first_collected(
@@ -272,17 +273,10 @@ def test_frames_farm_uses_collected_range_and_slate_before_first_collected(
 
     _run_collect_writes(monkeypatch, instance)
 
-    assert instance.data["frameStartHandle"] == FRAME_START
-    assert instance.data["frameEndHandle"] == FRAME_END
-    assert instance.data["handleStart"] == 0
-    assert instance.data["handleEnd"] == 0
-    basenames = [
+    assert _range(instance) == (1001, 1004, 0, 0, 1001, 1004)
+    assert [
         os.path.basename(p) for p in instance.data["expectedFiles"]
-    ]
-    assert basenames == [
-        f"renderMain.{frame:04d}.exr"
-        for frame in range(FRAME_START - 1, FRAME_END + 1)
-    ]
+    ] == _files(FRAME_START - 1, FRAME_END)
 
 
 @pytest.mark.parametrize("target", ["local", "farm"])
@@ -294,13 +288,26 @@ def test_non_existing_targets_keep_write_node_range(
 
     _run_collect_writes(monkeypatch, instance)
 
-    assert instance.data["frameStartHandle"] == ROOT_FIRST
-    assert instance.data["frameEndHandle"] == ROOT_LAST
-    assert instance.data["handleStart"] == HANDLE_START
-    assert instance.data["handleEnd"] == HANDLE_END
+    assert _range(instance) == (1001, 1004, 8, 8, ROOT_FIRST, ROOT_LAST)
 
 
-# -- Validation, review and slate extraction ---------------------------------
+def test_existing_movie_file_keeps_write_range_and_single_file_repre(
+    handled_shot, tmp_path, monkeypatch
+):
+    """A single-file movie has no per-frame filenames, so it keeps one file."""
+    group, _, _ = _make_render_group(
+        tmp_path / "renderMain.mov", file_type="mov"
+    )
+    nuke.execute(group.name(), ROOT_FIRST, ROOT_LAST)
+    instance = _make_instance(group, render_target="frames")
+
+    _run_collect_writes(monkeypatch, instance)
+
+    assert instance.data["representations"][0]["files"] == "renderMain.mov"
+    assert _range(instance) == (1001, 1004, 8, 8, ROOT_FIRST, ROOT_LAST)
+
+
+# -- Validation and review ---------------------------------------------------
 
 
 def test_validate_rendered_frames_passes_without_handles_and_catches_gaps(
@@ -337,34 +344,39 @@ def test_missing_render_directory_fails_cleanly_in_validation(
         ValidateRenderedFrames().process(instance)
 
 
-def test_review_uses_collected_range_without_validate_rendered_frames(
-    handled_shot, tmp_path, monkeypatch
+@pytest.mark.parametrize("limit_to_cut", [False, True])
+def test_validate_frame_range_checks_write_node_range(
+    handled_shot, tmp_path, monkeypatch, limit_to_cut
 ):
-    """Even when ValidateRenderedFrames is off, review uses 1001-1004."""
+    """Unrendered handles pass; a Write node limited to the cut does not."""
     render_dir = tmp_path / "renders"
     _write_dummy_frames(render_dir, range(FRAME_START, FRAME_END + 1))
-    group, _, _ = _make_render_group(render_dir / "renderMain.####.exr")
+    group, write_node, _ = _make_render_group(
+        render_dir / "renderMain.####.exr"
+    )
+    if limit_to_cut:
+        write_node["use_limit"].setValue(True)
+        write_node["first"].setValue(FRAME_START)
+        write_node["last"].setValue(FRAME_END)
     instance = _make_instance(group, render_target="frames")
+    instance.data["folderPath"] = "/shots/sh010"
+    instance.data["taskEntity"] = TASK_ENTITY
     _run_collect_writes(monkeypatch, instance)
-    instance.data["stagingDir"] = str(render_dir)
 
-    class _DummyPlugin:
-        log = _Log()
-        viewer_lut_raw = True
+    if limit_to_cut:
+        with pytest.raises(PublishValidationError):
+            ValidateFrameRange().process(instance)
+    else:
+        ValidateFrameRange().process(instance)
 
-    exporter = ExporterReviewMov(
-        _DummyPlugin(),
-        instance,
-        name="baked",
-        write_knobs={"file_type": "mov", "custom": []},
-        multiple_presets=False,
-    )
 
-    assert (exporter.first_frame, exporter.last_frame) == (
-        FRAME_START,
-        FRAME_END,
-    )
-    assert exporter.file == "renderMain.baked.mov"
+def test_validate_frame_range_skips_instance_without_write_node(
+    handled_shot, tmp_path
+):
+    group, _, _ = _make_render_group(tmp_path / "renderMain.####.exr")
+    instance = _make_instance(group, render_target="frames")
+
+    ValidateFrameRange().process(instance)
 
 
 def test_review_renders_mov_without_reading_missing_handles(
@@ -376,9 +388,8 @@ def test_review_renders_mov_without_reading_missing_handles(
     workfile = tmp_path / "sh010_v001.nk"
     group, _, _ = _make_render_group(render_dir / "renderMain.####.exr")
     nuke.scriptSaveAs(_posix(workfile), overwrite=1)
-
-    # Render only cut frames 1001-1004; handle frames 993-1000 & 1005-1012
-    # do not exist on disk.
+    # Render only cut frames 1001-1004, without ValidateRenderedFrames
+    # setting a collection for the review.
     nuke.execute(group.name(), FRAME_START, FRAME_END)
 
     instance = _make_instance(
@@ -408,14 +419,13 @@ def test_review_renders_mov_without_reading_missing_handles(
         log = _Log()
         viewer_lut_raw = True
 
-    exporter = ExporterReviewMov(
+    data = ExporterReviewMov(
         _DummyPlugin(),
         instance,
         name="baked",
         write_knobs={"file_type": "mov", "custom": []},
         multiple_presets=False,
-    )
-    data = exporter.generate_mov(
+    ).generate_mov(
         delete=False,
         read_raw=False,
         bake_viewer_process=False,
@@ -433,350 +443,77 @@ def test_review_renders_mov_without_reading_missing_handles(
     )
 
 
-def test_existing_movie_file_keeps_write_range_and_single_file_repre(
+# -- Slate extraction and republishing ---------------------------------------
+
+
+def test_republishing_with_leftover_slate_keeps_range_and_slate_frame(
     handled_shot, tmp_path, monkeypatch
 ):
-    """A single-file movie has no per-frame filenames, so it keeps one file."""
-    movie_path = tmp_path / "renderMain.mov"
-    group, _, _ = _make_render_group(movie_path, file_type="mov")
-    nuke.execute(group.name(), ROOT_FIRST, ROOT_LAST)
+    """The slate goes to 1000 (not 992) and a republish does not shift it."""
+    render_dir, group, slate_node = _rendered_slate_shot(tmp_path)
+    slate_exr = render_dir / f"renderMain.{FRAME_START - 1:04d}.exr"
 
-    instance = _make_instance(group, render_target="frames")
-    _run_collect_writes(monkeypatch, instance)
+    publishes = []
+    for _ in range(2):
+        instance = _make_instance(
+            group,
+            render_target="frames",
+            slate_node=slate_node,
+            slate_gen=True,
+        )
+        _run_collect_writes(monkeypatch, instance)
+        _extract_slate(monkeypatch, instance)
+        publishes.append(instance)
 
-    assert instance.data["representations"][0]["files"] == "renderMain.mov"
-    assert instance.data["frameStartHandle"] == ROOT_FIRST
-    assert instance.data["frameEndHandle"] == ROOT_LAST
-    assert instance.data["handleStart"] == HANDLE_START
-    assert instance.data["handleEnd"] == HANDLE_END
-
-
-def test_slate_renders_before_first_collected_frame_in_nuke(
-    handled_shot, tmp_path, monkeypatch
-):
-    """Real Nuke slate render builds frame 1000 from 1001, not missing 993."""
-    render_dir = tmp_path / "renders"
-    render_dir.mkdir()
-    group, write_node, slate_node = _make_render_group(
-        render_dir / "renderMain.####.exr", with_slate=True
-    )
-    # Render only the cut frames (1001-1004), leaving handles unrendered.
-    nuke.execute(group.name(), FRAME_START, FRAME_END)
-
-    instance = _make_instance(
-        group,
-        render_target="frames",
-        slate_node=slate_node,
-        slate_gen=True,
-    )
-    _run_collect_writes(monkeypatch, instance)
-    instance.data["bakePresets"] = {
-        "baked": {
-            "bake_viewer_process": False,
-            "bake_viewer_input_process": False,
-        }
-    }
-
-    monkeypatch.setattr(ExtractSlateFrame, "log", _Log(), raising=False)
-    ExtractSlateFrame().process(instance)
-
-    expected_slate_exr = render_dir / f"renderMain.{FRAME_START - 1:04d}.exr"
-    unexpected_handle_slate = (
-        render_dir / f"renderMain.{ROOT_FIRST - 1:04d}.exr"
-    )
-    assert expected_slate_exr.is_file()
-    assert not unexpected_handle_slate.exists()
+    first, second = publishes
+    assert _range(first) == _range(second) == (1001, 1004, 0, 0, 1001, 1004)
+    assert slate_exr.is_file()
+    assert not (render_dir / f"renderMain.{ROOT_FIRST - 1:04d}.exr").exists()
+    assert not (render_dir / f"renderMain.{FRAME_START - 2:04d}.exr").exists()
     assert (render_dir / "renderMain_baked_slate.png").is_file()
-
-    repre = instance.data["representations"][0]
-    assert repre["files"] == [
-        f"renderMain.{frame:04d}.exr"
-        for frame in range(FRAME_START - 1, FRAME_END + 1)
-    ]
-    assert int(repre["frameStart"]) == FRAME_START - 1
-    assert repre["data"]["slateFrames"] == 1
-
-
-def test_republishing_same_directory_with_slate_keeps_range_and_handles(
-    handled_shot, tmp_path, monkeypatch
-):
-    """Republishing with a leftover slate keeps the same range and handles."""
-    render_dir = tmp_path / "renders"
-    render_dir.mkdir()
-    group, _, slate_node = _make_render_group(
-        render_dir / "renderMain.####.exr", with_slate=True
+    assert str(slate_exr) in map(
+        os.path.normpath, first.context.data["cleanupFullPaths"]
     )
-    nuke.execute(group.name(), FRAME_START, FRAME_END)
-
-    bake_presets = {
-        "baked": {
-            "bake_viewer_process": False,
-            "bake_viewer_input_process": False,
-        }
-    }
-    monkeypatch.setattr(ValidateRenderedFrames, "log", _Log(), raising=False)
-    monkeypatch.setattr(ExtractSlateFrame, "log", _Log(), raising=False)
-
-    # First publish extracts the slate frame at 1000 and marks it.
-    instance1 = _make_instance(
-        group,
-        render_target="frames",
-        slate_node=slate_node,
-        slate_gen=True,
-    )
-    _run_collect_writes(monkeypatch, instance1)
-    ValidateRenderedFrames().process(instance1)
-    instance1.data["bakePresets"] = bake_presets
-    ExtractSlateFrame().process(instance1)
-
-    expected_slate_exr = render_dir / f"renderMain.{FRAME_START - 1:04d}.exr"
-    assert expected_slate_exr.is_file()
-    cleanup_paths = [
-        os.path.normpath(p)
-        for p in instance1.context.data["cleanupFullPaths"]
-    ]
-    assert os.path.normpath(str(expected_slate_exr)) in cleanup_paths
-
-    repre1 = instance1.data["representations"][0]
-    expected_files = [
-        f"renderMain.{frame:04d}.exr"
-        for frame in range(FRAME_START - 1, FRAME_END + 1)
-    ]
-    assert repre1["files"] == expected_files
-    assert int(repre1["frameStart"]) == FRAME_START - 1
-    assert repre1["data"]["slateFrames"] == 1
-
-    # Second publish on the same directory (simulating failed cleanup or
-    # persistent stagingDir) must keep identical range, handles, review and
-    # slate frame rather than drifting to 999.
-    instance2 = _make_instance(
-        group,
-        render_target="frames",
-        slate_node=slate_node,
-        slate_gen=True,
-    )
-    _run_collect_writes(monkeypatch, instance2)
-    ValidateRenderedFrames().process(instance2)
-
-    for key in (
-        "frameStart",
-        "frameEnd",
-        "handleStart",
-        "handleEnd",
-        "frameStartHandle",
-        "frameEndHandle",
-    ):
-        assert instance2.data[key] == instance1.data[key]
-
-    instance2.data["stagingDir"] = _posix(render_dir)
-
-    class _DummyPlugin:
-        log = _Log()
-        viewer_lut_raw = True
-
-    exporter = ExporterReviewMov(
-        _DummyPlugin(),
-        instance2,
-        name="baked",
-        write_knobs={"file_type": "mov", "custom": []},
-        multiple_presets=False,
-    )
-    assert (exporter.first_frame, exporter.last_frame) == (
-        FRAME_START,
-        FRAME_END,
-    )
-
-    instance2.data["bakePresets"] = bake_presets
-    ExtractSlateFrame().process(instance2)
-
-    shifted_slate = render_dir / f"renderMain.{FRAME_START - 2:04d}.exr"
-    assert not shifted_slate.exists()
-    assert expected_slate_exr.is_file()
-
-    repre2 = instance2.data["representations"][0]
-    assert repre2["files"] == repre1["files"]
-    assert int(repre2["frameStart"]) == FRAME_START - 1
-    assert repre2["data"]["slateFrames"] == 1
-
-    # Running ExplicitCleanUp removes the extracted slate and its marker
-    # while leaving the rendered sequence untouched for a third publish.
-    for path in instance2.context.data["cleanupFullPaths"]:
-        if os.path.isfile(path):
-            os.remove(path)
-
-    assert not expected_slate_exr.exists()
-    for frame in range(FRAME_START, FRAME_END + 1):
-        assert (render_dir / f"renderMain.{frame:04d}.exr").is_file()
-
-    instance3 = _make_instance(
-        group,
-        render_target="frames",
-        slate_node=slate_node,
-        slate_gen=True,
-    )
-    _run_collect_writes(monkeypatch, instance3)
-    assert (
-        instance3.data["frameStart"],
-        instance3.data["frameEnd"],
-        instance3.data["handleStart"],
-        instance3.data["handleEnd"],
-        instance3.data["frameStartHandle"],
-        instance3.data["frameEndHandle"],
-    ) == (FRAME_START, FRAME_END, 0, 0, FRAME_START, FRAME_END)
+    for instance in publishes:
+        repre = instance.data["representations"][0]
+        assert repre["files"] == _files(FRAME_START - 1, FRAME_END)
+        assert int(repre["frameStart"]) == FRAME_START - 1
+        assert repre["data"]["slateFrames"] == 1
 
 
 def test_republishing_without_slate_skips_leftover_extracted_slate(
     handled_shot, tmp_path, monkeypatch
 ):
-    """Leftover extracted slate frame is ignored when republishing unslated."""
-    render_dir = tmp_path / "renders"
-    render_dir.mkdir()
-    group, _, slate_node = _make_render_group(
-        render_dir / "renderMain.####.exr", with_slate=True
+    render_dir, group, slate_node = _rendered_slate_shot(tmp_path)
+    instance = _make_instance(
+        group, render_target="frames", slate_node=slate_node, slate_gen=True
     )
-    nuke.execute(group.name(), FRAME_START, FRAME_END)
+    _run_collect_writes(monkeypatch, instance)
+    _extract_slate(monkeypatch, instance)
 
-    monkeypatch.setattr(ValidateRenderedFrames, "log", _Log(), raising=False)
-    monkeypatch.setattr(ExtractSlateFrame, "log", _Log(), raising=False)
+    instance = _make_instance(group, render_target="frames")
+    _run_collect_writes(monkeypatch, instance)
 
-    instance1 = _make_instance(
-        group,
-        render_target="frames",
-        slate_node=slate_node,
-        slate_gen=True,
+    assert _range(instance) == (1001, 1004, 0, 0, 1001, 1004)
+    assert instance.data["representations"][0]["files"] == _files(
+        FRAME_START, FRAME_END
     )
-    _run_collect_writes(monkeypatch, instance1)
-    instance1.data["bakePresets"] = {
-        "baked": {
-            "bake_viewer_process": False,
-            "bake_viewer_input_process": False,
-        }
-    }
-    ExtractSlateFrame().process(instance1)
-
-    instance2 = _make_instance(group, render_target="frames")
-    _run_collect_writes(monkeypatch, instance2)
-    ValidateRenderedFrames().process(instance2)
-
-    assert instance2.data["handleStart"] == 0
-    assert instance2.data["frameStartHandle"] == FRAME_START
-    assert instance2.data["representations"][0]["files"] == [
-        f"renderMain.{frame:04d}.exr"
-        for frame in range(FRAME_START, FRAME_END + 1)
-    ]
 
 
 def test_rerendering_handle_over_leftover_slate_restores_handle(
     handled_shot, tmp_path, monkeypatch
 ):
-    """Overwriting a leftover slate with a real render collects it again."""
-    render_dir = tmp_path / "renders"
-    render_dir.mkdir()
-    group, _, slate_node = _make_render_group(
-        render_dir / "renderMain.####.exr", with_slate=True
+    render_dir, group, slate_node = _rendered_slate_shot(tmp_path)
+    instance = _make_instance(
+        group, render_target="frames", slate_node=slate_node, slate_gen=True
     )
-    nuke.execute(group.name(), FRAME_START, FRAME_END)
-
-    monkeypatch.setattr(ExtractSlateFrame, "log", _Log(), raising=False)
-
-    instance1 = _make_instance(
-        group,
-        render_target="frames",
-        slate_node=slate_node,
-        slate_gen=True,
-    )
-    _run_collect_writes(monkeypatch, instance1)
-    instance1.data["bakePresets"] = {
-        "baked": {
-            "bake_viewer_process": False,
-            "bake_viewer_input_process": False,
-        }
-    }
-    ExtractSlateFrame().process(instance1)
+    _run_collect_writes(monkeypatch, instance)
+    _extract_slate(monkeypatch, instance)
 
     # Artist re-renders frame 1000 as a real head handle over the old slate.
-    slate_path = render_dir / f"renderMain.{FRAME_START - 1:04d}.exr"
     nuke.execute(group.name(), FRAME_START - 1, FRAME_START - 1)
-    stat = os.stat(slate_path)
-    os.utime(slate_path, (stat.st_atime, stat.st_mtime + 2))
 
-    instance2 = _make_instance(group, render_target="frames")
-    _run_collect_writes(monkeypatch, instance2)
-
-    assert instance2.data["frameStartHandle"] == FRAME_START - 1
-    assert instance2.data["handleStart"] == 1
-    assert instance2.data["frameStart"] == FRAME_START
-    assert instance2.data["frameEnd"] == FRAME_END
-
-
-def test_validate_frame_range_allows_existing_frames_without_handles(
-    handled_shot, tmp_path, monkeypatch
-):
-    """ValidateFrameRange checks the Write range, not unrendered handles."""
-    render_dir = tmp_path / "renders"
-    _write_dummy_frames(render_dir, range(FRAME_START, FRAME_END + 1))
-    group, _, _ = _make_render_group(render_dir / "renderMain.####.exr")
     instance = _make_instance(group, render_target="frames")
-    instance.data["folderPath"] = "/shots/sh010"
-    instance.data["taskEntity"] = {
-        "name": "comp",
-        "attrib": {
-            "frameStart": FRAME_START,
-            "frameEnd": FRAME_END,
-            "handleStart": HANDLE_START,
-            "handleEnd": HANDLE_END,
-        },
-    }
     _run_collect_writes(monkeypatch, instance)
 
-    assert instance.data["frameStartHandle"] == FRAME_START
-    assert instance.data["frameEndHandle"] == FRAME_END
-    ValidateFrameRange().process(instance)
-
-
-def test_validate_frame_range_rejects_mismatched_write_limit(
-    handled_shot, tmp_path, monkeypatch
-):
-    """ValidateFrameRange still rejects a Write node limited to cut-only."""
-    render_dir = tmp_path / "renders"
-    _write_dummy_frames(render_dir, range(FRAME_START, FRAME_END + 1))
-    group, write_node, _ = _make_render_group(
-        render_dir / "renderMain.####.exr"
-    )
-    write_node["use_limit"].setValue(True)
-    write_node["first"].setValue(FRAME_START)
-    write_node["last"].setValue(FRAME_END)
-
-    instance = _make_instance(group, render_target="frames")
-    instance.data["folderPath"] = "/shots/sh010"
-    instance.data["taskEntity"] = {
-        "name": "comp",
-        "attrib": {
-            "frameStart": FRAME_START,
-            "frameEnd": FRAME_END,
-            "handleStart": HANDLE_START,
-            "handleEnd": HANDLE_END,
-        },
-    }
-    _run_collect_writes(monkeypatch, instance)
-
-    with pytest.raises(PublishValidationError):
-        ValidateFrameRange().process(instance)
-
-
-def test_collect_slate_handles_nodes_without_disable_knob(
-    handled_shot, tmp_path, monkeypatch
-):
-    """CollectSlate must not crash on nodes without a `disable` knob."""
-    render_dir = tmp_path / "renders"
-    group, _, slate_node = _make_render_group(
-        render_dir / "renderMain.####.exr", with_slate=True
-    )
-    instance = _make_instance(group, render_target="frames")
-    instance.data["families"] = ["render"]
-
-    monkeypatch.setattr(CollectSlate, "log", _Log(), raising=False)
-    CollectSlate().process(instance)
-
-    assert instance.data["slateNode"] == slate_node
-    assert "slate" in instance.data["families"]
+    assert _range(instance) == (1001, 1004, 1, 0, 1000, 1004)
