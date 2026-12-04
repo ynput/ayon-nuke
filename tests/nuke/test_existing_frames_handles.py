@@ -740,7 +740,9 @@ def test_validate_frame_range_rejects_mismatched_write_limit(
     """ValidateFrameRange still rejects a Write node limited to cut-only."""
     render_dir = tmp_path / "renders"
     _write_dummy_frames(render_dir, range(FRAME_START, FRAME_END + 1))
-    group, write_node, _ = _make_render_group(render_dir / "renderMain.####.exr")
+    group, write_node, _ = _make_render_group(
+        render_dir / "renderMain.####.exr"
+    )
     write_node["use_limit"].setValue(True)
     write_node["first"].setValue(FRAME_START)
     write_node["last"].setValue(FRAME_END)
