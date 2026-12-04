@@ -3,7 +3,10 @@ import os
 import pyblish.api
 from ayon_core.pipeline import publish
 from ayon_nuke import api as napi
-from ayon_nuke.api.utils import get_write_frame_range
+from ayon_nuke.api.utils import (
+    get_write_frame_range,
+    is_extracted_slate_file,
+)
 
 import nuke  # noqa
 
@@ -24,6 +27,10 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
     _frame_ranges = {}
 
     def process(self, instance):
+        # Drop the cache of an earlier publish of this instance.
+        self._write_nodes.pop(instance.data["name"], None)
+        self._frame_ranges.pop(instance.data["name"], None)
+
         # compatibility. This is mainly focused on `renders`folders which
         # were previously not cleaned up (and could be used in read notes)
         # this logic should be removed and replaced with custom staging dir
@@ -54,11 +61,14 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
         # get colorspace and add to version data
         colorspace = napi.get_colorspace_from_node(write_node)
 
+        collected_range = None
         if render_target == "frames":
-            self._set_existing_files_data(instance, colorspace)
+            collected_range = self._set_existing_files_data(
+                instance, colorspace)
 
         elif render_target == "frames_farm":
-            collected_frames = self._get_collected_frames(instance)
+            collected_frames, collected_range = self._get_collected_frames(
+                instance)
 
             self._set_expected_files(instance, collected_frames)
 
@@ -68,7 +78,8 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
             self._add_farm_instance_data(instance)
 
         # set additional instance data
-        self._set_additional_instance_data(instance, render_target, colorspace)
+        self._set_additional_instance_data(
+            instance, render_target, colorspace, collected_range)
 
     def _set_existing_files_data(self, instance, colorspace):
         """Set existing files data to instance data.
@@ -78,9 +89,10 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
             colorspace (str): colorspace
 
         Returns:
-            list: collected frames
+            tuple[int, int] | None: first and last rendered frame
         """
-        collected_frames = self._get_collected_frames(instance)
+        collected_frames, collected_range = self._get_collected_frames(
+            instance)
 
         representation = self._get_existing_frames_representation(
             instance, collected_frames
@@ -96,7 +108,7 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
 
         instance.data["representations"].append(representation)
 
-        return collected_frames
+        return collected_range
 
     def _set_expected_files(self, instance, collected_frames):
         """Set expected files to instance data.
@@ -142,7 +154,7 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
         return first_frame, last_frame
 
     def _set_additional_instance_data(
-        self, instance, render_target, colorspace
+        self, instance, render_target, colorspace, collected_range=None
     ):
         """Set additional instance data.
 
@@ -150,6 +162,8 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
             instance (pyblish.api.Instance): pyblish instance
             render_target (str): render target
             colorspace (str): colorspace
+            collected_range (tuple[int, int] | None): first and last frame
+                rendered on disk, used instead of the Write node range
         """
         product_base_type = instance.data["productBaseType"]
 
@@ -179,7 +193,8 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
         # get frame range data
         handle_start = instance.context.data["handleStart"]
         handle_end = instance.context.data["handleEnd"]
-        first_frame, last_frame = self._get_frame_range_data(instance)
+        write_range = self._get_frame_range_data(instance)
+        first_frame, last_frame = collected_range or write_range
 
         # get output paths
         write_file_path = nuke.filename(write_node)
@@ -232,6 +247,15 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
             instance.data["colorspace"] = colorspace
 
         if product_base_type == "render":
+            if collected_range:
+                # Keep only the handle frames that are rendered.
+                cut_start = min(
+                    max(write_range[0] + handle_start, first_frame),
+                    last_frame)
+                cut_end = max(
+                    min(write_range[1] - handle_end, last_frame), cut_start)
+                handle_start = cut_start - first_frame
+                handle_end = last_frame - cut_end
             instance.data.update({
                 "handleStart": handle_start,
                 "handleEnd": handle_end,
@@ -420,7 +444,8 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
             instance (pyblish.api.Instance): pyblish instance
 
         Returns:
-            list: collected frames
+            tuple[list, tuple[int, int] | None]: collected frames and the
+                first and last rendered frame, None when nothing is rendered
         """
 
         first_frame, last_frame = self._get_frame_range_data(instance)
@@ -429,34 +454,35 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
 
         write_file_path = nuke.filename(write_node)
         output_dir = os.path.dirname(write_file_path)
+        existing_files = (
+            set(os.listdir(output_dir)) if os.path.isdir(output_dir) else set()
+        )
 
         # get file path knob
         node_file_knob = write_node["file"]
-        # list file paths based on input frames
-        expected_paths = list(sorted({
-            node_file_knob.evaluate(frame)
-            for frame in range(first_frame, last_frame + 1)
-        }))
+        # rendered frames with their file names, without an extracted slate
+        rendered = []
+        for frame in range(first_frame, last_frame + 1):
+            filename = os.path.basename(node_file_knob.evaluate(frame))
+            if filename in existing_files and not is_extracted_slate_file(
+                os.path.join(output_dir, filename), existing_files
+            ):
+                rendered.append((frame, filename))
 
-        # convert only to base names
-        expected_filenames = {
-            os.path.basename(filepath)
-            for filepath in expected_paths
-        }
+        if not rendered:
+            return [], None
 
-        # make sure files are existing at folder
-        collected_frames = [
-            filename
-            for filename in os.listdir(output_dir)
-            if filename in expected_filenames
-        ]
+        # a movie has the same file name for every frame
+        collected_frames = list(dict.fromkeys(name for _, name in rendered))
 
         # set slate frame
-        return self._add_slate_frame_to_collected_frames(
+        collected_frames = self._add_slate_frame_to_collected_frames(
             instance,
             collected_frames,
-            first_frame
+            rendered[0][0]
         )
+        return collected_frames, (rendered[0][0], rendered[-1][0])
+
 
 def _find_downstream_time_warp_node(start_node):
     for node in start_node.dependent(nuke.INPUTS, forceEvaluate=False):
