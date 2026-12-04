@@ -80,7 +80,7 @@ from .workio import (
     current_file
 )
 from .constants import ASSIST
-from . import push_to_project
+from . import creator_tab_menu, push_to_project
 
 log = Logger.get_logger(__name__)
 
@@ -147,6 +147,8 @@ class NukeHost(
         add_nuke_callbacks(project_settings)
 
         _install_menu(project_settings)
+        if not ASSIST:
+            creator_tab_menu.install()
 
         add_scripts_menu()
         add_scripts_gizmo()
