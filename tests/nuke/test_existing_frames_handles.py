@@ -12,10 +12,15 @@ import nuke
 import pyblish.api
 import pytest
 
-from ayon_core.pipeline import PublishXmlValidationError
+from ayon_core.pipeline import (
+    PublishValidationError,
+    PublishXmlValidationError,
+)
 from ayon_nuke.api.plugin import ExporterReviewMov
+from ayon_nuke.plugins.publish.collect_slate_node import CollectSlate
 from ayon_nuke.plugins.publish.collect_writes import CollectNukeWrites
 from ayon_nuke.plugins.publish.extract_slate_frame import ExtractSlateFrame
+from ayon_nuke.plugins.publish.validate_frame_range import ValidateFrameRange
 from ayon_nuke.plugins.publish.validate_rendered_frames import (
     ValidateRenderedFrames,
 )
@@ -702,3 +707,74 @@ def test_rerendering_handle_over_leftover_slate_restores_handle(
     assert instance2.data["handleStart"] == 1
     assert instance2.data["frameStart"] == FRAME_START
     assert instance2.data["frameEnd"] == FRAME_END
+
+
+def test_validate_frame_range_allows_existing_frames_without_handles(
+    handled_shot, tmp_path, monkeypatch
+):
+    """ValidateFrameRange checks the Write range, not unrendered handles."""
+    render_dir = tmp_path / "renders"
+    _write_dummy_frames(render_dir, range(FRAME_START, FRAME_END + 1))
+    group, _, _ = _make_render_group(render_dir / "renderMain.####.exr")
+    instance = _make_instance(group, render_target="frames")
+    instance.data["folderPath"] = "/shots/sh010"
+    instance.data["taskEntity"] = {
+        "name": "comp",
+        "attrib": {
+            "frameStart": FRAME_START,
+            "frameEnd": FRAME_END,
+            "handleStart": HANDLE_START,
+            "handleEnd": HANDLE_END,
+        },
+    }
+    _run_collect_writes(monkeypatch, instance)
+
+    assert instance.data["frameStartHandle"] == FRAME_START
+    assert instance.data["frameEndHandle"] == FRAME_END
+    ValidateFrameRange().process(instance)
+
+
+def test_validate_frame_range_rejects_mismatched_write_limit(
+    handled_shot, tmp_path, monkeypatch
+):
+    """ValidateFrameRange still rejects a Write node limited to cut-only."""
+    render_dir = tmp_path / "renders"
+    _write_dummy_frames(render_dir, range(FRAME_START, FRAME_END + 1))
+    group, write_node, _ = _make_render_group(render_dir / "renderMain.####.exr")
+    write_node["use_limit"].setValue(True)
+    write_node["first"].setValue(FRAME_START)
+    write_node["last"].setValue(FRAME_END)
+
+    instance = _make_instance(group, render_target="frames")
+    instance.data["folderPath"] = "/shots/sh010"
+    instance.data["taskEntity"] = {
+        "name": "comp",
+        "attrib": {
+            "frameStart": FRAME_START,
+            "frameEnd": FRAME_END,
+            "handleStart": HANDLE_START,
+            "handleEnd": HANDLE_END,
+        },
+    }
+    _run_collect_writes(monkeypatch, instance)
+
+    with pytest.raises(PublishValidationError):
+        ValidateFrameRange().process(instance)
+
+
+def test_collect_slate_handles_nodes_without_disable_knob(
+    handled_shot, tmp_path, monkeypatch
+):
+    """CollectSlate must not crash on nodes without a `disable` knob."""
+    render_dir = tmp_path / "renders"
+    group, _, slate_node = _make_render_group(
+        render_dir / "renderMain.####.exr", with_slate=True
+    )
+    instance = _make_instance(group, render_target="frames")
+    instance.data["families"] = ["render"]
+
+    monkeypatch.setattr(CollectSlate, "log", _Log(), raising=False)
+    CollectSlate().process(instance)
+
+    assert instance.data["slateNode"] == slate_node
+    assert "slate" in instance.data["families"]
