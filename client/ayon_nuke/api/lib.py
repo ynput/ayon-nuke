@@ -1085,6 +1085,31 @@ def _show_outdated_content_popup():
     dialog.show()
 
 
+# Render targets that publish frames already on disk.
+EXISTING_FRAMES_RENDER_TARGETS = frozenset({"frames", "frames_farm"})
+
+
+def is_write_version_synced(instance_data):
+    """Whether the render path of an instance follows the workfile version.
+
+    Only a custom staging dir carries a version that is synced with the
+    workfile: the Write node path at collection, the review staging dir and
+    the path after the workfile version-up. Existing frames are published
+    from where they were rendered, so their path never moves: a synced path
+    would point the review and slate at a new, empty folder.
+
+    Args:
+        instance_data (dict): `instance.data` of a render instance.
+
+    Returns:
+        bool: True when the render path must follow the workfile version.
+    """
+    if not instance_data.get("stagingDir_is_custom"):
+        return False
+    render_target = instance_data.get("render_target")
+    return render_target not in EXISTING_FRAMES_RENDER_TARGETS
+
+
 def writes_version_sync(write_node, log):
     """Callback synchronizing version of publishable write nodes
 

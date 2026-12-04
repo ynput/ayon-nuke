@@ -52,6 +52,7 @@ from .lib import (
     get_render_path_template,
     link_knobs,
     get_version_from_path,
+    is_write_version_synced,
     convert_knob_value_to_correct_type,
     sanitize_node_name,
 )
@@ -1047,7 +1048,7 @@ class ExporterReview(object):
         self.staging_dir = self.instance.data["stagingDir"]
         self.collection = self.instance.data.get("collection", None)
         self.data = {"representations": []}
-        if self.instance.data.get("stagingDir_is_custom"):
+        if is_write_version_synced(self.instance.data):
             self.staging_dir = self._update_staging_dir(
                 self.instance.context.data["currentFile"],
                 self.staging_dir
