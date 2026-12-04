@@ -19,7 +19,7 @@ class CollectSlate(pyblish.api.InstancePlugin):
             (
                 n_ for n_ in nuke.allNodes()
                 if "slate" in n_.name().lower()
-                if not (n_.knob("disable") and n_["disable"].getValue()) and
+                if not n_["disable"].getValue() and
                 n_.knob("publish_instance") is None  # Exclude instance nodes.
             ),
             None
