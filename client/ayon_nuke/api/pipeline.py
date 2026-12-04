@@ -101,7 +101,6 @@ class NukeHost(
 ):
     name = "nuke"
     about_to_save = False
-    supports_new_workfile = True
 
     def get_app_information(self):
         return ApplicationInformation(
@@ -111,9 +110,6 @@ class NukeHost(
 
     def open_workfile(self, filepath):
         return open_file(filepath)
-
-    def create_new_workfile(self, new_workfile_context):
-        nuke.scriptClear()
 
     def save_workfile(self, filepath=None):
         return save_file(filepath)
