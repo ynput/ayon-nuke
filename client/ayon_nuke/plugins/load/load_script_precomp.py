@@ -5,9 +5,11 @@ from ayon_core.pipeline import (
     load,
     get_representation_path,
 )
-from ayon_nuke.api.lib import get_avalon_knob_data, sanitize_node_name
+from ayon_nuke.api.lib import sanitize_node_name
 from ayon_nuke.api import (
+    INSTANCE_DATA_KNOB,
     containerise,
+    get_node_data,
     update_container,
 )
 from ayon_nuke.api.command import undo_chunk
@@ -61,7 +63,8 @@ class LinkAsGroup(load.LoaderPlugin):
             "source",
             "fps"
         ]:
-            data_imprint[k] = version_attributes[k]
+            if version_attributes.get(k) is not None:
+                data_imprint[k] = version_attributes[k]
 
         # group context is set to precomp, so back up one level.
         nuke.endGroup()
@@ -77,22 +80,32 @@ class LinkAsGroup(load.LoaderPlugin):
         self.log.info("colorspace: {}\n".format(colorspace))
 
         P.setName(sanitize_node_name(f"{name}_{namespace}"))
-        P["useOutput"].setValue(True)
 
         with P:
-            # iterate through all nodes in group node and find AYON writes
+            # find AYON writes, else native writes
             writes = [n.name() for n in nuke.allNodes(filter="Group")
-                      if get_avalon_knob_data(n)]
+                      if "write" in get_node_data(n, INSTANCE_DATA_KNOB).get(
+                          "creator_identifier", "")]
+            if not writes:
+                writes = [n.name() for n in nuke.allNodes(filter="Write")]
 
             if writes:
-                # create panel for selecting output
-                panel_choices = " ".join(writes)
-                panel_label = "Select write node for output"
-                p = nuke.Panel("Select Write Node")
-                p.addEnumerationPulldown(
-                    panel_label, panel_choices)
-                p.show()
-                P["output"].setValue(p.value(panel_label))
+                if len(writes) > 1:
+                    # create panel for selecting output from writes
+                    panel_choices = " ".join(writes)
+                    panel_label = "Select write node for output"
+                    p = nuke.Panel("Select Write Node")
+                    p.addEnumerationPulldown(
+                        panel_label,
+                        panel_choices
+                    )
+                    p.show()
+                    output_write = p.value(panel_label)
+                else:
+                    output_write = writes[0]
+
+                P["output"].setValue(output_write)
+                P["useOutput"].setValue(True)
 
         P["tile_color"].setValue(0xff0ff0ff)
 
