@@ -14,7 +14,8 @@ from ayon_core.pipeline.colorspace import (
 )
 from ayon_nuke.api.lib import (
     get_imageio_input_colorspace,
-    maintained_selection
+    maintained_selection,
+    sanitize_node_name,
 )
 from ayon_nuke.api import (
     containerise,
@@ -432,8 +433,8 @@ class LoadClip(plugin.NukeLoader):
 
     @undo_chunk("Remove Clip")
     def remove(self, container):
+        # The node is a Read or DeepRead node, see the node type option
         read_node = container["node"]
-        assert read_node.Class() == "Read", "Must be Read"
 
         # update undo name
         name = container.get("name") or read_node.name()
@@ -466,6 +467,11 @@ class LoadClip(plugin.NukeLoader):
         last_node = None
         source_id = self.get_container_id(parent_node)
         self.log.debug("__ source_id: {}".format(source_id))
+        # On update the loader has no container id of its own: mark the
+        # re-created retime nodes with the read node's id, so they stay
+        # its members (cleared by the next update, seen by Load Effects).
+        if source_id:
+            self.container_id = source_id
         self.log.debug("__ members: {}".format(
             self.get_members(parent_node)))
 
@@ -545,7 +551,7 @@ class LoadClip(plugin.NukeLoader):
             "class_name": self.__class__.__name__
         }
 
-        return self.node_name_template.format(**name_data)
+        return sanitize_node_name(self.node_name_template.format(**name_data))
 
     def _get_colorspace_data(
         self, project_name, version_entity, repre_entity, filepath

@@ -8,6 +8,7 @@ import os
 from typing import Any
 
 import pyblish.api
+from qtpy import QtCore
 
 from ayon_core.host import (
     ApplicationInformation,
@@ -77,13 +78,13 @@ from .workfile_template_builder import (
     create_placeholder,
     update_placeholder,
     open_template,
+    trigger_on_new_file,
 )
 from .workio import (
     open_file,
     save_file,
     file_extensions,
     has_unsaved_changes,
-    work_root,
     current_file
 )
 from .constants import ASSIST
@@ -120,9 +121,6 @@ class NukeHost(
 
     def save_workfile(self, filepath=None):
         return save_file(filepath)
-
-    def work_root(self, session):
-        return work_root(session)
 
     def get_current_workfile(self):
         return current_file()
@@ -242,6 +240,7 @@ def add_nuke_callbacks(project_settings: dict = None):
     nuke_settings = project_settings["nuke"]
 
     nuke.addOnCreate(on_root_create, nodeClass="Root")
+    QtCore.QCoreApplication.instance().aboutToQuit.connect(_on_about_to_quit)
 
     nuke.addOnScriptLoad(on_script_load)
 
@@ -256,16 +255,49 @@ def add_nuke_callbacks(project_settings: dict = None):
     log.info("Added Nuke callbacks ...")
 
 
+_quitting = False
+_startup_root_handled = False
+
+
+def _on_about_to_quit() -> None:
+    global _quitting
+    _quitting = True
+
+
 def on_root_create() -> None:
-    """Callback function for on root node create."""
+    """Callback function for on root node create.
+
+    The logic is deferred until Nuke finished creating the root, because
+    Nuke 17.1v3 applies the Root format defaults to the startup script only
+    after the Root onCreate callbacks ran, overriding what was set there.
+
+    Nuke also creates new roots while quitting. The deferred call can still
+    run after `aboutToQuit` then, so it does nothing once Nuke quits.
+
+    Only the script a Nuke process starts with gets the workfile template.
+    File > New Comp starts a new Nuke process, but File > Close Comp creates
+    a new root in the same process: that script gets the template only with
+    `on_script_create/build_template_on_close_comp`, as a new file.
+    """
+    QtCore.QTimer.singleShot(0, _on_root_create)
+
+
+def _on_root_create() -> None:
+    global _startup_root_handled
+    if _quitting:
+        return
+
+    is_startup_root = not _startup_root_handled
+    _startup_root_handled = True
+
     # adding favorites to file browser
-    workfile_settings = WorkfileSettings()
-    workfile_settings.set_favorites()
+    WorkfileSettings.set_favorites()
 
     # Root created callback is also triggered on scene load because that also
     # creates a new root node. So we check if current file is None to run
     # logic that we only want to apply on new scene creation.
     if current_file() is None:
+        workfile_settings = WorkfileSettings()
         on_script_create_settings = (
             workfile_settings.project_settings
             ["nuke"]
@@ -282,7 +314,14 @@ def on_root_create() -> None:
         if on_script_create_settings["set_colorspace"]:
             workfile_settings.set_colorspace()
 
-        start_workfile_template_builder()
+        if is_startup_root:
+            start_workfile_template_builder()
+        elif on_script_create_settings["build_template_on_close_comp"]:
+            trigger_on_new_file()
+
+    elif is_startup_root:
+        # Started with a workfile: New Comp should build as a new file.
+        os.environ["AYON_NUKE_INITIALIZED"] = "True"
 
 
 def start_workfile_template_builder() -> None:
@@ -294,10 +333,8 @@ def start_workfile_template_builder() -> None:
     if not os.getenv("AYON_NUKE_INITIALIZED"):
         log.info("Triggering workfile template builder on application launch.")
         trigger_on_app_launch()
-        # Track this at process level because the host instance may be
-        # recreated or reloaded during Nuke's lifetime.
-        # The environment marker persists across those reloads and ensures
-        # the application-launch trigger runs only once.
+        # File > New Comp starts a new Nuke process, which inherits this
+        # marker and so builds the template as a new file.
         os.environ["AYON_NUKE_INITIALIZED"] = "True"
     else:
         log.info("Triggering workfile template builder on new file.")
@@ -613,6 +650,11 @@ def parse_container(node):
         dict: The container schema data for this container node.
 
     """
+    # Skip nodes without a container id knob early, because reading all
+    # imprinted data is expensive to do for each node in the script.
+    if node.knob("avalon:id") is None and node.knob("ak:id") is None:
+        return
+
     data = read_avalon_data(node)
 
     # If not all required data return the empty container
@@ -663,11 +705,7 @@ def ls():
     need to implement a for-loop that then *yields* one Container at
     a time.
     """
-    all_nodes = nuke.allNodes(recurseGroups=True)
-
-    nodes = [n for n in all_nodes]
-
-    for n in nodes:
+    for n in nuke.allNodes(recurseGroups=True):
         container = parse_container(n)
         if container:
             yield container
@@ -693,12 +731,10 @@ def list_instances(creator_id=None):
         if node.Class() in ["Viewer", "Dot"]:
             continue
 
-        try:
-            if node["disable"].value():
-                continue
-        except NameError:
-            # pass if disable knob doesn't exist
-            pass
+        # skip disabled nodes, some nodes have no disable knob
+        disable_knob = node.knob("disable")
+        if disable_knob is not None and disable_knob.value():
+            continue
 
         # get data from avalon knob
         instance_data = get_node_data(
@@ -726,11 +762,12 @@ def list_instances(creator_id=None):
         # node name could change, so update product name data
         _update_product_name_data(instance_data, node)
 
-        if "render_order" not in node.knobs():
+        render_order_knob = node.knob("render_order")
+        if render_order_knob is None:
             product_instances.append((node, instance_data))
             continue
 
-        order = int(node["render_order"].value())
+        order = int(render_order_knob.value())
         instances_by_order[order].append((node, instance_data))
 
     # Sort instances based on order attribute or product name.
