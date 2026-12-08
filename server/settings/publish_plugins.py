@@ -56,6 +56,7 @@ def _handle_missing_frames_enum():
 
 class NodeModel(BaseSettingsModel):
     name: str = SettingsField(
+        "",
         title="Node name"
     )
     nodeclass: str = SettingsField(
@@ -96,8 +97,8 @@ class CollectBurninMetadataModel(BaseSettingsModel):
     values are exposed as a single value.
     """
     enabled: bool = SettingsField(True, title="Enabled")
-    optional: bool = SettingsField(title="Optional")
-    active: bool = SettingsField(title="Active")
+    optional: bool = SettingsField(False, title="Optional")
+    active: bool = SettingsField(False, title="Active")
     metadata_keys: list[str] = SettingsField(
         default_factory=list,
         title="Metadata keys",
@@ -128,12 +129,12 @@ class CollectBurninMetadataModel(BaseSettingsModel):
 
 class OptionalPluginModel(BaseSettingsModel):
     enabled: bool = SettingsField(True)
-    optional: bool = SettingsField(title="Optional")
-    active: bool = SettingsField(title="Active")
+    optional: bool = SettingsField(False, title="Optional")
+    active: bool = SettingsField(False, title="Active")
 
 
 class ValidateKnobsModel(BaseSettingsModel):
-    enabled: bool = SettingsField(title="Enabled")
+    enabled: bool = SettingsField(False, title="Enabled")
     knobs: str = SettingsField(
         "{}",
         title="Knobs",
@@ -152,7 +153,7 @@ class ExtractReviewDataModel(BaseSettingsModel):
     Intermediates with baking streams but are already writing ready for
     review images that don't need custom baking.
     """
-    enabled: bool = SettingsField(title="Enabled")
+    enabled: bool = SettingsField(False, title="Enabled")
 
 
 class BakingStreamFilterModel(BaseSettingsModel):
@@ -264,8 +265,8 @@ class IntermediateOutputModel(BaseSettingsModel):
 
 
 class ExtractReviewIntermediatesModel(BaseSettingsModel):
-    enabled: bool = SettingsField(title="Enabled")
-    viewer_lut_raw: bool = SettingsField(title="Viewer lut raw")
+    enabled: bool = SettingsField(False, title="Enabled")
+    viewer_lut_raw: bool = SettingsField(False, title="Viewer lut raw")
     outputs: list[IntermediateOutputModel] = SettingsField(
         default_factory=list,
         title="Baking streams"
@@ -273,22 +274,23 @@ class ExtractReviewIntermediatesModel(BaseSettingsModel):
 
 
 class FSubmissionNoteModel(BaseSettingsModel):
-    enabled: bool = SettingsField(title="enabled")
-    template: str = SettingsField(title="Template")
+    enabled: bool = SettingsField(False, title="enabled")
+    template: str = SettingsField("", title="Template")
 
 
 class FSubmistingForModel(BaseSettingsModel):
-    enabled: bool = SettingsField(title="enabled")
-    template: str = SettingsField(title="Template")
+    enabled: bool = SettingsField(False, title="enabled")
+    template: str = SettingsField("", title="Template")
 
 
 class FVFXScopeOfWorkModel(BaseSettingsModel):
-    enabled: bool = SettingsField(title="enabled")
-    template: str = SettingsField(title="Template")
+    enabled: bool = SettingsField(False, title="enabled")
+    template: str = SettingsField("", title="Template")
 
 
 class ExtractCameraFormatModel(BaseSettingsModel):
     export_camera_format: str = SettingsField(
+        "",
         enum_resolver=nuke_export_formats_enum,
         conditional_enum=True,
         title="Camera export format",
@@ -312,7 +314,7 @@ class ExctractSlateFrameParamModel(BaseSettingsModel):
 
 
 class ExtractSlateFrameModel(BaseSettingsModel):
-    viewer_lut_raw: bool = SettingsField(title="Viewer lut raw")
+    viewer_lut_raw: bool = SettingsField(False, title="Viewer lut raw")
     key_value_mapping: ExctractSlateFrameParamModel = SettingsField(
         title="Key value mapping",
         default_factory=ExctractSlateFrameParamModel

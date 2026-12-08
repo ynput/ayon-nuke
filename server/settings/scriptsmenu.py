@@ -16,7 +16,7 @@ class ScriptsmenuSettings(BaseSettingsModel):
     """Nuke script menu project settings."""
     _isGroup = True
 
-    name: str = SettingsField(title="Menu Name")
+    name: str = SettingsField("", title="Menu Name")
     definition: list[ScriptsmenuSubmodel] = SettingsField(
         default_factory=list,
         title="Definition",

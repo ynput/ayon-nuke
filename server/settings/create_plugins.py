@@ -148,6 +148,7 @@ class DefaultPluginModel(BaseSettingsModel):
 
 class CreateWriteRenderModel(DefaultPluginModel):
     temp_rendering_path_template: str = SettingsField(
+        "",
         title="Temporary rendering path template"
     )
     default_variants: list[str] = SettingsField(
@@ -167,6 +168,7 @@ class CreateWriteRenderModel(DefaultPluginModel):
         description=DISABLE_REVIEW_TOGGLE_DESCRIPTION,
     )
     render_target: str = SettingsField(
+        "",
         enum_resolver=render_target_enum,
         conditional_enum=True,
         title="Render target",
@@ -196,6 +198,7 @@ class CreateWriteRenderModel(DefaultPluginModel):
 
 class CreateDeepWriteRenderModel(DefaultPluginModel):
     temp_rendering_path_template: str = SettingsField(
+        "",
         title="Temporary rendering path template"
     )
     default_variants: list[str] = SettingsField(
@@ -215,6 +218,7 @@ class CreateDeepWriteRenderModel(DefaultPluginModel):
         description=DISABLE_REVIEW_TOGGLE_DESCRIPTION,
     )
     render_target: str = SettingsField(
+        "",
         enum_resolver=render_target_enum,
         conditional_enum=True,
         title="Render target",
@@ -244,6 +248,7 @@ class CreateDeepWriteRenderModel(DefaultPluginModel):
 
 class CreateWritePrerenderModel(DefaultPluginModel):
     temp_rendering_path_template: str = SettingsField(
+        "",
         title="Temporary rendering path template"
     )
     default_variants: list[str] = SettingsField(
@@ -263,6 +268,7 @@ class CreateWritePrerenderModel(DefaultPluginModel):
         conditional_enum=True,
     )
     render_target: str = SettingsField(
+        "",
         enum_resolver=render_target_enum,
         conditional_enum=True,
         title="Render target",
@@ -291,6 +297,7 @@ class CreateWritePrerenderModel(DefaultPluginModel):
 
 class CreateDeepWritePrerenderModel(DefaultPluginModel):
     temp_rendering_path_template: str = SettingsField(
+        "",
         title="Temporary rendering path template"
     )
     default_variants: list[str] = SettingsField(
@@ -310,6 +317,7 @@ class CreateDeepWritePrerenderModel(DefaultPluginModel):
         conditional_enum=True,
     )
     render_target: str = SettingsField(
+        "",
         enum_resolver=render_target_enum,
         conditional_enum=True,
         title="Render target",
@@ -338,6 +346,7 @@ class CreateDeepWritePrerenderModel(DefaultPluginModel):
 
 class CreateWriteImageModel(DefaultPluginModel):
     temp_rendering_path_template: str = SettingsField(
+        "",
         title="Temporary rendering path template"
     )
     default_variants: list[str] = SettingsField(
@@ -356,6 +365,7 @@ class CreateWriteImageModel(DefaultPluginModel):
         conditional_enum=True,
     )
     render_target: str = SettingsField(
+        "",
         enum_resolver=render_target_enum,
         conditional_enum=True,
         title="Render target",

@@ -52,6 +52,7 @@ class NodesModel(BaseSettingsModel):
         enum_resolver=nuke_creator_plugins_enum
     )
     nuke_node_class: str = SettingsField(
+        "",
         title="Nuke Node Class",
         enum_resolver=nuke_node_class_enum,
         conditional_enum=True,
@@ -140,6 +141,7 @@ class WorkfileColorspaceSettings(BaseSettingsModel):
     _isGroup: bool = True
 
     color_management: Literal["Nuke", "OCIO"] = SettingsField(
+        'Nuke',
         title="Color Management Workflow",
         description=(
             "Switch between native OCIO configs.\n\n"
@@ -149,6 +151,7 @@ class WorkfileColorspaceSettings(BaseSettingsModel):
     )
 
     native_ocio_config: str = SettingsField(
+        "",
         title="Native OpenColorIO Config",
         description=(
             "Nuke native OCIO config. The number between between the brackets"
@@ -163,24 +166,31 @@ class WorkfileColorspaceSettings(BaseSettingsModel):
     )
 
     working_space: str = SettingsField(
+        "",
         title="Working Space"
     )
     monitor_lut: str = SettingsField(
+        "",
         title="Thumbnails"
     )
     monitor_out_lut: str = SettingsField(
+        "",
         title="Monitor Out"
     )
     int_8_lut: str = SettingsField(
+        "",
         title="8-bit Files"
     )
     int_16_lut: str = SettingsField(
+        "",
         title="16-bit Files"
     )
     log_lut: str = SettingsField(
+        "",
         title="Log Files"
     )
     float_lut: str = SettingsField(
+        "",
         title="Float Files"
     )
 
