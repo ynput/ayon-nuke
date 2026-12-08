@@ -4,8 +4,10 @@ import ayon_api
 from ayon_core.pipeline import (
     load,
     get_representation_path,
+    AYON_INSTANCE_ID,
+    AVALON_INSTANCE_ID,
 )
-from ayon_nuke.api.lib import sanitize_node_name
+from ayon_nuke.api.lib import get_avalon_knob_data, sanitize_node_name
 from ayon_nuke.api import (
     INSTANCE_DATA_KNOB,
     containerise,
@@ -85,7 +87,9 @@ class LinkAsGroup(load.LoaderPlugin):
             # find AYON writes, else native writes
             writes = [n.name() for n in nuke.allNodes(filter="Group")
                       if "write" in get_node_data(n, INSTANCE_DATA_KNOB).get(
-                          "creator_identifier", "")]
+                          "creator_identifier", "")
+                      or get_avalon_knob_data(n, create=False).get("id") in {
+                          AYON_INSTANCE_ID, AVALON_INSTANCE_ID}]
             if not writes:
                 writes = [n.name() for n in nuke.allNodes(filter="Write")]
 
