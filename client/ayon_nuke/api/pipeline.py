@@ -170,7 +170,11 @@ class NukeHost(
         execute_in_main_thread(_tick)
 
     def execute_in_main_thread(self, func, *args, **kwargs) -> Any:
-        return nuke.executeInMainThreadWithResult(func, (), kwargs)
+        """Execute function in main thread and return its result.
+
+        Used by IPC backends.
+        """
+        return nuke.executeInMainThreadWithResult(func, args, kwargs)
 
     def get_context_data(self):
         root_node = nuke.root()
@@ -462,7 +466,9 @@ def _install_menu(project_settings: dict):
         # known issue with no solution yet
         menu.addCommand(
             "Publish...",
-            IPCHostTools.show_publisher
+            lambda: IPCHostTools.show_publisher(
+                tab="publish"
+            )
         )
 
     menu.addCommand(
