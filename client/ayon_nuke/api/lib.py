@@ -2126,26 +2126,25 @@ class WorkfileSettings(object):
                 continue
             self._root_node[knob].setValue(str(value_))
 
-    def _get_monitor_settings(self, viewer_lut, monitor_lut):
-        """Get monitor settings from viewer and monitor lut
+    def _get_monitor_settings(self, monitor_out_lut, thumbnails_lut):
+        """Get root monitor knob values from the workfile settings
 
         Args:
-            viewer_lut (str): viewer lut string
-            monitor_lut (str): monitor lut string
+            monitor_out_lut (str): Monitor Out display and view
+            thumbnails_lut (str): Thumbnails display and view
 
         Returns:
             dict: monitor settings
         """
         output_data = {}
-        m_display, m_viewer = get_viewer_config_from_string(monitor_lut)
-        v_display, v_viewer = get_viewer_config_from_string(viewer_lut)
+        m_display, m_viewer = get_viewer_config_from_string(monitor_out_lut)
+        t_display, t_viewer = get_viewer_config_from_string(thumbnails_lut)
 
-        # set monitor lut differently (supported for nuke 14+)
         output_data["monitorOutLUT"] = create_viewer_profile_string(
             m_viewer, m_display, path_like=False)
-        # monitorLut=thumbnails - viewerProcess makes more sense
+        # monitorLut is the root's Thumbnails knob
         output_data["monitorLut"] = create_viewer_profile_string(
-            v_viewer, v_display, path_like=False)
+            t_viewer, t_display, path_like=False)
 
         return output_data
 
