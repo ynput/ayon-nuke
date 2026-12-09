@@ -55,7 +55,8 @@ class AlembicModelLoader(load.LoaderPlugin):
         }
         # add attributes from the version to imprint to metadata knob
         for k in ["source", "fps"]:
-            data_imprint[k] = version_attributes[k]
+            if k in version_attributes:
+                data_imprint[k] = version_attributes[k]
 
         # getting file path
         file = self.filepath_from_context(context).replace("\\", "/")
@@ -127,7 +128,8 @@ class AlembicModelLoader(load.LoaderPlugin):
 
         # add additional metadata from the version to imprint to Avalon knob
         for k in ["source", "fps"]:
-            data_imprint[k] = version_attributes[k]
+            if k in version_attributes:
+                data_imprint[k] = version_attributes[k]
 
         # getting file path
         file = get_representation_path(repre_entity).replace("\\", "/")

@@ -61,7 +61,8 @@ class LinkAsGroup(load.LoaderPlugin):
             "source",
             "fps"
         ]:
-            data_imprint[k] = version_attributes[k]
+            if k in version_attributes:
+                data_imprint[k] = version_attributes[k]
 
         # group context is set to precomp, so back up one level.
         nuke.endGroup()
