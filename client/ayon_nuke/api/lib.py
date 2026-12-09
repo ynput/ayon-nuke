@@ -1,6 +1,7 @@
 from __future__ import annotations
 import os
 import re
+import copy
 import json
 import functools
 import warnings
@@ -82,6 +83,18 @@ EXCLUDED_KNOB_TYPE_ON_READ = (
 JSON_PREFIX = "JSON:::"
 ROOT_DATA_KNOB = "publish_context"
 INSTANCE_DATA_KNOB = "publish_instance"
+
+#: Extensions Nuke writes as one file for the whole frame range.
+#: Not `ayon_core`'s `VIDEO_EXTENSIONS`: that also holds `.yuv`, which Nuke
+#: writes as an image sequence, one file per frame.
+MOVIE_EXTENSIONS = {
+    # QuickTime and ffmpeg writer containers
+    ".mov", ".mp4", ".m4v", ".mkv", ".webm", ".avi",
+    # MXF writer
+    ".mxf",
+    # GIF writer
+    ".gif",
+}
 
 
 class DeprecatedWarning(DeprecationWarning):
@@ -613,6 +626,25 @@ def read_avalon_data(node):
     return data
 
 
+def sanitize_node_name(name: str) -> str:
+    """Return `name` as a valid Nuke node name.
+
+    Nuke node names can only have letters, digits and underscores and can't
+    start with a digit. Other characters, like the `.` and `-` that folder
+    and product names may have, become underscores.
+
+    Examples:
+        >>> sanitize_node_name("renderMain_sh010.v2")
+        'renderMain_sh010_v2'
+        >>> sanitize_node_name("010_plate")
+        '_010_plate'
+    """
+    name = re.sub(r"[^A-Za-z0-9_]", "_", name)
+    if name[:1].isdigit():
+        name = f"_{name}"
+    return name
+
+
 def get_node_path(path, padding=4):
     """Get filename for the Nuke write with padded number as '#'
 
@@ -657,8 +689,21 @@ def get_node_path(path, padding=4):
     return filename, padding, ext
 
 
-def get_nuke_imageio_settings():
-    return get_project_settings(Context.project_name)["nuke"]["imageio"]
+def get_nuke_imageio_settings(project_settings: dict | None = None):
+    """Get the `nuke/imageio` project settings.
+
+    Args:
+        project_settings (Optional[dict]): Project settings, if the caller
+            already has them. Getting the project settings returns a deep
+            copy of all the project's settings, so pass them in when this
+            is used repeatedly (e.g. for each node in a loop).
+
+    Returns:
+        dict: The `nuke/imageio` settings.
+    """
+    if project_settings is None:
+        project_settings = get_project_settings(Context.project_name)
+    return project_settings["nuke"]["imageio"]
 
 
 @functools.lru_cache(maxsize=16)
@@ -702,7 +747,12 @@ def get_current_task_type():
     )
 
 
-def get_matching_override_node(node_class, plugin_name, product_name):
+def get_matching_override_node(
+    node_class,
+    plugin_name,
+    product_name,
+    project_settings: dict | None = None,
+):
     """Find matching override node for the given configuration.
 
     Override node matches when node class and plugin match and, if set
@@ -713,11 +763,13 @@ def get_matching_override_node(node_class, plugin_name, product_name):
         node_class (str): Nuke node class name
         plugin_name (str): Plugin name
         product_name (str): Product name
+        project_settings (Optional[dict]): Project settings, queried if not
+            provided.
 
     Returns:
         dict or None: Matching override node or None if not found
     """
-    imageio_nodes = get_nuke_imageio_settings()["nodes"]
+    imageio_nodes = get_nuke_imageio_settings(project_settings)["nodes"]
     override_nodes = imageio_nodes["override_nodes"]
 
     for override_node in override_nodes:
@@ -753,9 +805,27 @@ def get_matching_override_node(node_class, plugin_name, product_name):
     return None
 
 
-def get_imageio_node_setting(node_class, plugin_name, product_name):
-    """Get preset data for dataflow (fileType, compression, bitDepth)"""
-    imageio_nodes = get_nuke_imageio_settings()["nodes"]
+def get_imageio_node_setting(
+    node_class,
+    plugin_name,
+    product_name,
+    project_settings: dict | None = None,
+):
+    """Get preset data for dataflow (fileType, compression, bitDepth)
+
+    Args:
+        node_class (str): Nuke node class name
+        plugin_name (str): Plugin name
+        product_name (str): Product name
+        project_settings (Optional[dict]): Project settings, queried if not
+            provided. Pass them in if the caller already has them, e.g. when
+            calling this for many nodes. They are not modified.
+
+    Returns:
+        dict or None: Required node settings, with the knobs resolved for
+            this product, or None if there is no matching required node.
+    """
+    imageio_nodes = get_nuke_imageio_settings(project_settings)["nodes"]
     required_nodes = imageio_nodes["required_nodes"]
 
     imageio_node = None
@@ -773,34 +843,58 @@ def get_imageio_node_setting(node_class, plugin_name, product_name):
     if not imageio_node:
         return
 
+    # The knobs of the node are replaced below, so work on a copy to not
+    # modify the (possibly shared) project settings.
+    imageio_node = copy.deepcopy(imageio_node)
+
     # Check if a node override exists for this configuration
     override_imageio_node = get_matching_override_node(
-        node_class, plugin_name, product_name
+        node_class, plugin_name, product_name, project_settings
     )
 
     # If node override exists,
     # use only override knobs
     # (don't merge with original master knobs)
     if override_imageio_node:
-        imageio_node["knobs"] = override_imageio_node.get("knobs", [])
+        imageio_node["knobs"] = copy.deepcopy(
+            override_imageio_node.get("knobs", [])
+        )
     else:
         # Otherwise apply partial overrides to original master knobs
         imageio_node["knobs"] = get_imageio_node_override_setting(
             node_class,
             plugin_name,
             product_name,
-            imageio_node["knobs"]
+            imageio_node["knobs"],
+            project_settings,
         )
     return imageio_node
 
 
 def get_imageio_node_override_setting(
-    node_class, plugin_name, product_name, knobs_settings
+    node_class,
+    plugin_name,
+    product_name,
+    knobs_settings,
+    project_settings: dict | None = None,
 ):
-    """Get imageio node overrides from settings"""
+    """Get imageio node overrides from settings
+
+    Args:
+        node_class (str): Nuke node class name
+        plugin_name (str): Plugin name
+        product_name (str): Product name
+        knobs_settings (list[dict]): Knobs to apply the overrides to. This
+            list is modified and returned.
+        project_settings (Optional[dict]): Project settings, queried if not
+            provided.
+
+    Returns:
+        list[dict]: The `knobs_settings` with the overrides applied.
+    """
     # find matching override node
     override_imageio_node = get_matching_override_node(
-        node_class, plugin_name, product_name
+        node_class, plugin_name, product_name, project_settings
     )
 
     # add overrides to imageio_node
@@ -815,7 +909,8 @@ def get_imageio_node_override_setting(
             for knob in knobs_settings:
                 # add missing knobs into imageio_node
                 if oknob_name not in knob_names:
-                    knobs_settings.append(oknob)
+                    # copy so the result does not share data with settings
+                    knobs_settings.append(copy.deepcopy(oknob))
                     knob_names.append(oknob_name)
                     continue
 
@@ -829,16 +924,28 @@ def get_imageio_node_override_setting(
                     knobs_settings.remove(knob)
                 else:
                     # override knob value with oknob's
-                    knob[knob_type] = oknob_value
+                    knob[knob_type] = copy.deepcopy(oknob_value)
 
     return knobs_settings
 
 
 # TODO: move into ./colorspace.py
-def get_imageio_input_colorspace(filename):
-    """Get input file colorspace based on regex in settings."""
+def get_imageio_input_colorspace(
+    filename, project_settings: dict | None = None
+):
+    """Get input file colorspace based on regex in settings.
+
+    Args:
+        filename (str): File path to match the regex inputs against.
+        project_settings (Optional[dict]): Project settings, queried if not
+            provided.
+
+    Returns:
+        str or None: The colorspace of the last matching regex input.
+    """
     imageio_regex_inputs = (
-        get_nuke_imageio_settings()["regex_inputs"]["inputs"])
+        get_nuke_imageio_settings(project_settings)["regex_inputs"]["inputs"]
+    )
 
     preset_clrsp = None
     for regexInput in imageio_regex_inputs:
@@ -848,9 +955,24 @@ def get_imageio_input_colorspace(filename):
     return preset_clrsp
 
 
-def get_view_process_node():
-    reset_selection()
+def get_viewer_input_process_node():
+    """Return the Viewer input process node that is baked into reviews.
 
+    This is the node `duplicate_viewer_input_process_node` duplicates to bake
+    the Viewer input process (e.g. a LUT) into review outputs.
+
+    Note:
+        Only the last Viewer of `nuke.allNodes()` (newest first, so usually
+        the oldest Viewer) counts. If that Viewer has no input process node
+        set, None is returned even when another Viewer has one.
+
+    Returns:
+        Optional[nuke.Node]: The input process node, if any.
+
+    Raises:
+        NameError: When the input process node set on a Viewer does not
+            exist in the script.
+    """
     ipn_node = None
     for v_ in nuke.allNodes(filter="Viewer"):
         ipn = v_['input_process_node'].getValue()
@@ -874,10 +996,24 @@ def get_view_process_node():
                 "Viewer '{}' is doesn't exists in nodes"
             ).format(ipn, v_.name()))
 
-        ipn_node.setSelected(True)
+    return ipn_node
 
+
+def duplicate_viewer_input_process_node():
+    """Return a duplicate of the Viewer input process node to bake with.
+
+    Returns:
+        Optional[nuke.Node]: The duplicate, if there is an input process node.
+    """
+    reset_selection()
+
+    ipn_node = get_viewer_input_process_node()
     if ipn_node:
         return duplicate_node(ipn_node)
+
+
+# Backwards compatibility
+get_view_process_node = duplicate_viewer_input_process_node
 
 
 def check_inventory_versions(show_popup=False):
@@ -947,6 +1083,31 @@ def _show_outdated_content_popup():
                       "your Nuke scene.")
     dialog.on_clicked.connect(_on_show_inventory)
     dialog.show()
+
+
+# Render targets that publish frames already on disk.
+EXISTING_FRAMES_RENDER_TARGETS = frozenset({"frames", "frames_farm"})
+
+
+def is_write_version_synced(instance_data):
+    """Whether the render path of an instance follows the workfile version.
+
+    Only a custom staging dir carries a version that is synced with the
+    workfile: the Write node path at collection, the review staging dir and
+    the path after the workfile version-up. Existing frames are published
+    from where they were rendered, so their path never moves: a synced path
+    would point the review and slate at a new, empty folder.
+
+    Args:
+        instance_data (dict): `instance.data` of a render instance.
+
+    Returns:
+        bool: True when the render path must follow the workfile version.
+    """
+    if not instance_data.get("stagingDir_is_custom"):
+        return False
+    render_target = instance_data.get("render_target")
+    return render_target not in EXISTING_FRAMES_RENDER_TARGETS
 
 
 def writes_version_sync(write_node, log):
@@ -1030,6 +1191,41 @@ def has_tcl_expressions(text: str) -> bool:
 
     """
     return "[" in text or "$" in text
+
+
+def get_render_path_template(template: str, ext: str) -> str:
+    """Return the render path template suited to the file type.
+
+    A movie holds all frames in one file, so the frame token is not part of
+    its path (`render.####.mov` writes `render.1001.mov`). An image sequence
+    keeps the token, one file per frame.
+
+    Args:
+        template (str): Render path template, e.g. the
+            `temp_rendering_path_template` setting.
+        ext (str): Extension of the render, with or without a leading dot.
+
+    Returns:
+        str: The template without the frame token for a movie, unchanged
+            otherwise.
+    """
+    if ".{}".format(ext.lower().lstrip(".")) not in MOVIE_EXTENSIONS:
+        return template
+
+    # Drop the frame token together with one of the separators around it, so
+    # `.{product}.{frame}.{ext}` becomes `.{product}.{ext}` and not `..`.
+    for pattern, replacement in (
+        (r"\.\{frame\}\.", "."),
+        (r"[_-]\{frame\}\.", "."),
+        (r"\.\{frame\}[_-]", "."),
+        (r"[_-]\{frame\}[_-]", "."),
+        (r"\{frame\}[._-]", ""),
+        (r"[._-]\{frame\}", ""),
+        (r"\{frame\}", ""),
+    ):
+        if re.search(pattern, template):
+            return re.sub(pattern, replacement, template, count=1)
+    return template
 
 
 def get_work_default_directory(data):
@@ -1124,8 +1320,8 @@ def add_button_write_to_read(node):
     name = "createReadNode"
     label = "Read From Rendered"
     value = (
-        "import write_to_read;"
-        "write_to_read.write_to_read(nuke.thisNode(), allow_relative=False)"
+        "from ayon_nuke.api.utils import read_from_rendered;"
+        "read_from_rendered(nuke.thisNode())"
     )
     knob = nuke.PyScript_Knob(name, label, value)
     knob.clearFlag(nuke.STARTLINE)
@@ -1136,8 +1332,8 @@ def add_button_clear_rendered(node):
     name = "clearRendered"
     label = "Clear Rendered"
     value = (
-        "import clear_rendered;"
-        "clear_rendered.clear_rendered_from_node(nuke.thisNode())"
+        "from ayon_nuke.api.utils import clear_rendered_from_node;"
+        "clear_rendered_from_node(nuke.thisNode())"
     )
     knob = nuke.PyScript_Knob(name, label, value)
     node.addKnob(knob)
@@ -1148,6 +1344,7 @@ def create_prenodes(
     nodes_setting,
     plugin_name=None,
     product_name=None,
+    project_settings: dict | None = None,
     **kwargs
 ):
     last_node = None
@@ -1177,7 +1374,8 @@ def create_prenodes(
                 now_node.Class(),
                 plugin_name,
                 product_name,
-                knobs
+                knobs,
+                project_settings,
             )
 
         # add data to knob
@@ -1208,6 +1406,7 @@ def create_write_node(
     input=None,
     prenodes=None,
     linked_knobs=None,
+    project_settings: dict | None = None,
     node_class="Write",
     **kwargs
 ):
@@ -1221,6 +1420,8 @@ def create_write_node(
             with dependency
         review (bool)[optional]: adding review knob
         farm (bool)[optional]: rendering workflow target
+        project_settings (Optional[dict]): project settings, queried if not
+            provided. Creators can pass their `self.project_settings`.
         kwargs (dict)[optional]: additional key arguments for formatting
 
     Example:
@@ -1268,7 +1469,8 @@ def create_write_node(
     imageio_writes = get_imageio_node_setting(
         node_class=node_class,
         plugin_name=plugin_name,
-        product_name=product_name
+        product_name=product_name,
+        project_settings=project_settings,
     )
 
     ext = None
@@ -1300,7 +1502,8 @@ def create_write_node(
 
     # build file path to workfiles
     data["work"] = get_work_default_directory(data)
-    fpath = StringTemplate(data["fpath_template"]).format_strict(data)
+    fpath_template = get_render_path_template(data["fpath_template"], ext)
+    fpath = StringTemplate(fpath_template).format_strict(data)
     if has_tcl_expressions(fpath):
         fpath = nuke.tcl("subst", fpath)
 
@@ -1341,6 +1544,7 @@ def create_write_node(
             prenodes,
             plugin_name,
             product_name,
+            project_settings=project_settings,
             **kwargs
         )
         if last_prenode:
@@ -1576,6 +1780,90 @@ def get_backdrop_nodes(backdrop_node):
             continue
         contained.append(node)
     return contained
+
+
+def get_upstream_dependencies(node):
+    """Return the nodes that a node directly depends on.
+
+    These are the inputs and hidden inputs of the node. Groups (including
+    gizmos) are followed into: their internal Output node is included. An
+    Input node inside a group is followed out of the group: the connected
+    input of the parent group is included.
+
+    Args:
+        node (nuke.Node): Node to get the dependencies for.
+
+    Returns:
+        list[nuke.Node]: The nodes the node depends on.
+    """
+    dependencies = node.dependencies(nuke.INPUTS | nuke.HIDDEN_INPUTS)
+    if isinstance(node, nuke.Group):
+        # Precomp and LiveGroup are groups too, but without an output node
+        output_node = node.output()
+        if output_node is not None:
+            dependencies.append(output_node)
+    elif node.Class() == "Input":
+        parent = node.parent()
+        if parent is not None and parent.Class() != "Root":
+            input_node = parent.input(int(node["number"].value()))
+            if input_node is not None:
+                dependencies.append(input_node)
+    return dependencies
+
+
+def iter_upstream_nodes(nodes, dependencies_cache=None):
+    """Yield the nodes and all nodes upstream of them.
+
+    Each node is yielded only once. See `get_upstream_dependencies` for which
+    connections are followed.
+
+    Args:
+        nodes (Iterable[nuke.Node]): Nodes to start from.
+        dependencies_cache (Optional[dict[nuke.Node, list[nuke.Node]]]):
+            Cache of `get_upstream_dependencies` results per node. Pass the
+            same dictionary to multiple calls to query each node only once,
+            as long as the node graph does not change in between.
+
+    Yields:
+        nuke.Node: The nodes and their upstream nodes.
+    """
+    if dependencies_cache is None:
+        dependencies_cache = {}
+
+    queue = list(nodes)
+    visited = set()
+    while queue:
+        node = queue.pop()
+        if node in visited:
+            continue
+        visited.add(node)
+        yield node
+
+        dependencies = dependencies_cache.get(node)
+        if dependencies is None:
+            dependencies = get_upstream_dependencies(node)
+            dependencies_cache[node] = dependencies
+        queue.extend(dependencies)
+
+
+def get_container_members(container):
+    """Return the nodes that belong to a loaded container.
+
+    A container is its container node. A container loaded as a backdrop also
+    includes the nodes on the backdrop.
+
+    Args:
+        container (dict[str, Any]): Container as returned by the host's
+            `get_containers()`.
+
+    Returns:
+        set[nuke.Node]: The member nodes of the container.
+    """
+    node = container["node"]
+    members = {node}
+    if node.Class() == "BackdropNode":
+        members.update(get_backdrop_nodes(node))
+    return members
 
 
 def create_backdrop(label="", color=None, layer=0,
@@ -2061,11 +2349,14 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
                 nuke_imageio_writes = get_imageio_node_setting(
                     node_class="Write",
                     plugin_name=avalon_knob_data["creator"],
-                    product_name=avalon_knob_data["productName"]
+                    product_name=avalon_knob_data["productName"],
+                    project_settings=self.project_settings,
                 )
             elif node_data:
                 nuke_imageio_writes = get_write_node_template_attr(
-                    node=node, node_class="Write"
+                    node=node,
+                    node_class="Write",
+                    project_settings=self.project_settings,
                 )
 
             if not nuke_imageio_writes:
@@ -2183,7 +2474,7 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
         """Setting colorspace following presets
         """
         # get imageio
-        nuke_colorspace = get_nuke_imageio_settings()
+        nuke_colorspace = get_nuke_imageio_settings(self.project_settings)
 
         log.info("Setting colorspace to workfile...")
         try:
@@ -2264,6 +2555,9 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
         for node in nuke.allNodes(filter="Viewer"):
             node['frame_range'].setValue(frame_range)
             node['frame_range_lock'].setValue(True)
+
+        if nuke.GUI and not frame_start <= nuke.frame() <= frame_end:
+            nuke.frame(frame_start)
 
         if not ASSIST:
             set_node_data(
@@ -2360,7 +2654,8 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
         # add colorspace menu item
         self.set_colorspace()
 
-    def set_favorites(self):
+    @staticmethod
+    def set_favorites():
         from .utils import set_context_favorites, FavoriteDef
 
         work_dir = os.getenv("AYON_WORKDIR")
@@ -2393,8 +2688,20 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
         set_context_favorites(favorite_items)
 
 
-def get_write_node_template_attr(node, node_class="Write"):
-    """Gets all defined data from presets"""
+def get_write_node_template_attr(
+    node, node_class="Write", project_settings: dict | None = None
+):
+    """Gets all defined data from presets
+
+    Args:
+        node (nuke.Node): Write group node with AYON instance data.
+        node_class (str): Nuke node class name of the write node.
+        project_settings (Optional[dict]): Project settings, queried if not
+            provided. Pass them in when calling this for multiple nodes.
+
+    Returns:
+        dict or None: The required node settings for the write node.
+    """
 
     # TODO: add identifiers to settings and rename settings key
     plugin_names_mapping = {
@@ -2415,7 +2722,8 @@ def get_write_node_template_attr(node, node_class="Write"):
     return get_imageio_node_setting(
         node_class=node_class,
         plugin_name=plugin_names_mapping[identifier],
-        product_name=product_name
+        product_name=product_name,
+        project_settings=project_settings,
     )
 
 
@@ -2831,7 +3139,7 @@ def prompt_reset_context():
 
 def add_scripts_menu():
     try:
-        from scriptsmenu import launchfornuke
+        from . import launchfornuke
     except ImportError:
         log.warning(
             "Skipping studio.menu install, because "
