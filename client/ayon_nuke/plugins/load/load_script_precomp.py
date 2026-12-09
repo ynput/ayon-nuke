@@ -32,6 +32,18 @@ class LinkAsGroup(load.LoaderPlugin):
     icon = "file"
     color = "#cc0000"
 
+    @staticmethod
+    def _get_writes():
+        """Return AYON writes (new and legacy), else native writes."""
+        writes = [n.name() for n in nuke.allNodes(filter="Group")
+                  if "write" in get_node_data(n, INSTANCE_DATA_KNOB).get(
+                      "creator_identifier", "")
+                  or get_avalon_knob_data(n, create=False).get("id") in {
+                      AYON_INSTANCE_ID, AVALON_INSTANCE_ID}]
+        if not writes:
+            writes = [n.name() for n in nuke.allNodes(filter="Write")]
+        return writes
+
     @undo_chunk("Load Precomp")
     def load(self, context, name, namespace, data):
         # for k, v in context.items():
@@ -84,17 +96,9 @@ class LinkAsGroup(load.LoaderPlugin):
         P.setName(sanitize_node_name(f"{name}_{namespace}"))
 
         with P:
-            # find AYON writes, else native writes
-            writes = [n.name() for n in nuke.allNodes(filter="Group")
-                      if "write" in get_node_data(n, INSTANCE_DATA_KNOB).get(
-                          "creator_identifier", "")
-                      or get_avalon_knob_data(n, create=False).get("id") in {
-                          AYON_INSTANCE_ID, AVALON_INSTANCE_ID}]
-            if not writes:
-                writes = [n.name() for n in nuke.allNodes(filter="Write")]
-
+            writes = self._get_writes()
             if writes:
-                if len(writes) > 1:
+                if len(writes) > 1 and nuke.GUI:
                     # create panel for selecting output from writes
                     panel_choices = " ".join(writes)
                     panel_label = "Select write node for output"
