@@ -2587,7 +2587,11 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
             "name": project_name
         }
 
-        if any(x_ for x_ in format_data.values() if x_ is None):
+        pixel_aspect = format_data["pixel_aspect"]
+        if (
+            any(value is None for value in format_data.values())
+            or pixel_aspect <= 0
+        ):
             msg = ("Missing set shot attributes in DB."
                    "\nContact your supervisor!."
                    "\n\nWidth: `{width}`"
@@ -2595,6 +2599,7 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
                    "\nPixel Aspect: `{pixel_aspect}`").format(**format_data)
             log.error(msg)
             nuke.message(msg)
+            return
 
         root_format = None
         for format in nuke.formats():
@@ -2605,19 +2610,33 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
         if root_format is None:
             # Nuke parses decimals in a format string with the process
             # locale, so the pixel aspect is set on the format instead.
-            # The whole number keeps a name like `2024_show` from being
-            # read as the pixel aspect.
-            format_string = "{width} {height} 1 {name}".format(**format_data)
+            # The whole number is only a placeholder: it is replaced by
+            # `setPixelAspect` below, and keeps a name like `2024_show`
+            # from being read as the pixel aspect.
+            format_string = "{width} {height} 1 {name}".format(
+                **format_data)
             log.info("Creating new format: {}".format(format_string))
             root_format = nuke.addFormat(format_string)
 
         # Enforce the format to be correct.
-        root_format.setWidth(format_data["width"])
-        root_format.setHeight(format_data["height"])
-        root_format.setPixelAspect(format_data["pixel_aspect"])
+        root_format.setWidth(int(format_data["width"]))
+        root_format.setHeight(int(format_data["height"]))
+        root_format.setPixelAspect(pixel_aspect)
+
+        # Make sure the placeholder pixel aspect did not stay, it would
+        # silently publish square pixels for an anamorphic task.
+        if abs(root_format.pixelAspect() - pixel_aspect) > 1e-4:
+            log.warning(
+                "Format %r has pixel aspect %r instead of %r.",
+                root_format.name(),
+                root_format.pixelAspect(),
+                pixel_aspect,
+            )
 
         try:
-            nuke.root()["format"].setValue(format_data["name"])
+            # Use the name of the format itself, not a name assumed to
+            # have been parsed from the format string.
+            nuke.root()["format"].setValue(root_format.name())
             log.info("Root format is set.")
 
         except Exception as error:
@@ -2633,6 +2652,11 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
         update_node_graph()
 
     def make_format_string(self, **kwargs):
+        """Format string of a Nuke format.
+
+        Not used by `reset_resolution` anymore: Nuke reads the decimals of
+        the string with the process locale. Kept for studio code.
+        """
         if kwargs.get("r"):
             return (
                 "{width} "

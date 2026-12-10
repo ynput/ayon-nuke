@@ -27,7 +27,10 @@ def comma_locale():
             if locale.localeconv()["decimal_point"] == ",":
                 break
         else:
-            pytest.skip("No locale with a comma as decimal separator")
+            pytest.skip(
+                "No locale with a comma as decimal separator is installed, "
+                "tried: {}".format(", ".join(COMMA_LOCALES))
+            )
         yield
     finally:
         locale.setlocale(locale.LC_NUMERIC, previous)
@@ -63,13 +66,15 @@ def root_format():
 
 
 @pytest.mark.usefixtures("comma_locale")
-@pytest.mark.parametrize("pixel_aspect", [1.0, 2.0, 0.5])
+@pytest.mark.parametrize("pixel_aspect", [1.0, 2.0, 0.5, 1.33, 1.0667])
 def test_new_format_with_comma_locale(reset_resolution, pixel_aspect):
     name = f"ayon_new_{str(pixel_aspect).replace('.', '_')}"
 
     reset_resolution(name, 3840, 2160, pixel_aspect)
 
-    assert root_format() == (name, 3840, 2160, pixel_aspect)
+    assert root_format() == (
+        name, 3840, 2160, pytest.approx(pixel_aspect, abs=1e-4)
+    )
 
 
 @pytest.mark.parametrize("name", ["2024_show", "nan_show", "inf_show"])
@@ -85,3 +90,27 @@ def test_existing_format_is_updated(reset_resolution):
     reset_resolution("ayon_existing", 2048, 858, 2.0)
 
     assert root_format() == ("ayon_existing", 2048, 858, 2.0)
+
+
+def test_existing_anamorphic_format_is_reset_to_square(reset_resolution):
+    """The placeholder pixel aspect and the task's one are the same here."""
+    nuke.addFormat("1920 1080 2 ayon_anamorphic")
+
+    reset_resolution("ayon_anamorphic", 1920, 1080, 1.0)
+
+    assert root_format() == ("ayon_anamorphic", 1920, 1080, 1.0)
+
+
+@pytest.mark.parametrize("pixel_aspect", [None, 0, -1.0])
+def test_invalid_task_attributes_keep_the_format(
+    reset_resolution, monkeypatch, pixel_aspect
+):
+    messages = []
+    monkeypatch.setattr(nuke, "message", messages.append)
+    before = root_format()
+
+    reset_resolution("ayon_invalid", 3840, 2160, pixel_aspect)
+
+    assert messages
+    assert root_format() == before
+    assert "ayon_invalid" not in [f.name() for f in nuke.formats()]
