@@ -15,9 +15,11 @@ INSTANCE_ATTRIBUTES_DESCRIPTION: str = (
     - Allow farm rendering (publish): Adds the farm render targets to the
         instance, so the artist can choose in the publisher UI to render
         locally or on the farm as part of the publish.
-    - Use range Limit: Enables the write node to use the range limit from
-        the created parent instance render node, so that this write node
-        ONLY renders the frames within the frame range.
+    - Limit to custom range: Turns on the Write node's "limit to range"
+        with the workfile frame range (the active frame for stills) and
+        shows the frame range on the instance node, so the artist can
+        render a custom frame range. Validate Frame Range still checks
+        renders and prerenders against the task frame range.
     - Render On Farm button (no publish): Adds a "Render On Farm" button on
         the Nuke node that submits the render of the write node to the farm
         **without** publishing it. This is useful for quick test renders.
@@ -59,7 +61,7 @@ def instance_attributes_enum():
     return [
         {"value": "reviewable", "label": "Reviewable"},
         {"value": "farm_rendering", "label": "Allow farm rendering (publish)"},
-        {"value": "use_range_limit", "label": "Use range limit"},
+        {"value": "use_range_limit", "label": "Limit to custom range"},
         {
             "value": "render_on_farm",
             "label": "Render On Farm button (no publish)"
