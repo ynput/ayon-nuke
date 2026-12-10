@@ -21,13 +21,13 @@ class CollectRenderOnFarm(pyblish.api.ContextPlugin):
 
         for instance in context:
             if instance.data["productBaseType"] == "workfile":
-                instance.data["active"] = False
+                instance.data["publish"] = False
                 continue
 
             # Filter out all other instances.
             node = instance.data["transientData"]["node"]
             if node.name() != instance.context.data["node_name"]:
-                instance.data["active"] = False
+                instance.data["publish"] = False
                 continue
 
             instance.data["families"].append("render_on_farm")
