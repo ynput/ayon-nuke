@@ -1053,6 +1053,7 @@ class ExporterReview(object):
                 self.instance.context.data["currentFile"],
                 self.staging_dir
             )
+            os.makedirs(self.staging_dir, exist_ok=True)
 
     def get_file_info(self):
         if self.collection:
