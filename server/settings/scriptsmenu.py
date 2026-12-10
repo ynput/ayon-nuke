@@ -10,6 +10,14 @@ class ScriptsmenuSubmodel(BaseSettingsModel):
     sourcetype: str = SettingsField(title="Source Type")
     title: str = SettingsField(title="Title")
     tooltip: str = SettingsField(title="Tooltip")
+    shortcut: str = SettingsField(
+        "",
+        title="Shortcut",
+        description=(
+            "Keyboard shortcut for this action, for example 'Ctrl+Shift+T'."
+            " Leave empty for no shortcut."
+        ),
+    )
 
 
 class ScriptsmenuSettings(BaseSettingsModel):

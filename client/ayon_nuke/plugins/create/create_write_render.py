@@ -1,5 +1,6 @@
 import nuke
 
+from ayon_core.lib import MaterialSymbolsIcon
 from ayon_nuke import api as napi
 
 
@@ -11,7 +12,7 @@ class CreateWriteRender(napi.NukeWriteCreator):
     label = "Render (write)"
     product_base_type = "render"
     product_type = product_base_type
-    icon = "sign-out"
+    icon = MaterialSymbolsIcon("photo_library")
     node_class = "Write"
 
     instance_attributes = [

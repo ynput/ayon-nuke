@@ -1,3 +1,4 @@
+from ayon_core.lib import MaterialSymbolsIcon
 from ayon_nuke.api import (
     NukeCreator,
     NukeCreatorError,
@@ -17,7 +18,7 @@ class CreateCamera(NukeCreator):
     label = "Camera (3d)"
     product_base_type = "camera"
     product_type = product_base_type
-    icon = "camera"
+    icon = MaterialSymbolsIcon("videocam")
 
     # plugin attributes
     node_color = "0xff9100ff"

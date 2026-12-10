@@ -1,4 +1,5 @@
 import nuke
+from ayon_core.lib import MaterialSymbolsIcon
 from ayon_nuke.api import (
     NukeCreator,
     NukeCreatorError,
@@ -15,7 +16,7 @@ class CreateModel(NukeCreator):
     label = "Model (3d)"
     product_base_type = "model"
     product_type = product_base_type
-    icon = "cube"
+    icon = MaterialSymbolsIcon("language")
     default_variants = ["Main"]
 
     # plugin attributes
