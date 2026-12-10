@@ -1,4 +1,5 @@
 import nuke
+from ayon_core.lib import MaterialSymbolsIcon
 from ayon_nuke.api import (
     NukeCreator,
     NukeCreatorError,
@@ -15,7 +16,7 @@ class CreateGizmo(NukeCreator):
     label = "Gizmo (group)"
     product_base_type = "gizmo"
     product_type = product_base_type
-    icon = "file-archive-o"
+    icon = MaterialSymbolsIcon("account_tree")
     default_variants = ["ViewerInput", "Lut", "Effect"]
 
     # plugin attributes
