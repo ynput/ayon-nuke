@@ -84,6 +84,18 @@ JSON_PREFIX = "JSON:::"
 ROOT_DATA_KNOB = "publish_context"
 INSTANCE_DATA_KNOB = "publish_instance"
 
+#: Extensions Nuke writes as one file for the whole frame range.
+#: Not `ayon_core`'s `VIDEO_EXTENSIONS`: that also holds `.yuv`, which Nuke
+#: writes as an image sequence, one file per frame.
+MOVIE_EXTENSIONS = {
+    # QuickTime and ffmpeg writer containers
+    ".mov", ".mp4", ".m4v", ".mkv", ".webm", ".avi",
+    # MXF writer
+    ".mxf",
+    # GIF writer
+    ".gif",
+}
+
 
 class DeprecatedWarning(DeprecationWarning):
     pass
@@ -614,6 +626,25 @@ def read_avalon_data(node):
     return data
 
 
+def sanitize_node_name(name: str) -> str:
+    """Return `name` as a valid Nuke node name.
+
+    Nuke node names can only have letters, digits and underscores and can't
+    start with a digit. Other characters, like the `.` and `-` that folder
+    and product names may have, become underscores.
+
+    Examples:
+        >>> sanitize_node_name("renderMain_sh010.v2")
+        'renderMain_sh010_v2'
+        >>> sanitize_node_name("010_plate")
+        '_010_plate'
+    """
+    name = re.sub(r"[^A-Za-z0-9_]", "_", name)
+    if name[:1].isdigit():
+        name = f"_{name}"
+    return name
+
+
 def get_node_path(path, padding=4):
     """Get filename for the Nuke write with padded number as '#'
 
@@ -1054,6 +1085,31 @@ def _show_outdated_content_popup():
     dialog.show()
 
 
+# Render targets that publish frames already on disk.
+EXISTING_FRAMES_RENDER_TARGETS = frozenset({"frames", "frames_farm"})
+
+
+def is_write_version_synced(instance_data):
+    """Whether the render path of an instance follows the workfile version.
+
+    Only a custom staging dir carries a version that is synced with the
+    workfile: the Write node path at collection, the review staging dir and
+    the path after the workfile version-up. Existing frames are published
+    from where they were rendered, so their path never moves: a synced path
+    would point the review and slate at a new, empty folder.
+
+    Args:
+        instance_data (dict): `instance.data` of a render instance.
+
+    Returns:
+        bool: True when the render path must follow the workfile version.
+    """
+    if not instance_data.get("stagingDir_is_custom"):
+        return False
+    render_target = instance_data.get("render_target")
+    return render_target not in EXISTING_FRAMES_RENDER_TARGETS
+
+
 def writes_version_sync(write_node, log):
     """Callback synchronizing version of publishable write nodes
 
@@ -1135,6 +1191,41 @@ def has_tcl_expressions(text: str) -> bool:
 
     """
     return "[" in text or "$" in text
+
+
+def get_render_path_template(template: str, ext: str) -> str:
+    """Return the render path template suited to the file type.
+
+    A movie holds all frames in one file, so the frame token is not part of
+    its path (`render.####.mov` writes `render.1001.mov`). An image sequence
+    keeps the token, one file per frame.
+
+    Args:
+        template (str): Render path template, e.g. the
+            `temp_rendering_path_template` setting.
+        ext (str): Extension of the render, with or without a leading dot.
+
+    Returns:
+        str: The template without the frame token for a movie, unchanged
+            otherwise.
+    """
+    if ".{}".format(ext.lower().lstrip(".")) not in MOVIE_EXTENSIONS:
+        return template
+
+    # Drop the frame token together with one of the separators around it, so
+    # `.{product}.{frame}.{ext}` becomes `.{product}.{ext}` and not `..`.
+    for pattern, replacement in (
+        (r"\.\{frame\}\.", "."),
+        (r"[_-]\{frame\}\.", "."),
+        (r"\.\{frame\}[_-]", "."),
+        (r"[_-]\{frame\}[_-]", "."),
+        (r"\{frame\}[._-]", ""),
+        (r"[._-]\{frame\}", ""),
+        (r"\{frame\}", ""),
+    ):
+        if re.search(pattern, template):
+            return re.sub(pattern, replacement, template, count=1)
+    return template
 
 
 def get_work_default_directory(data):
@@ -1229,8 +1320,8 @@ def add_button_write_to_read(node):
     name = "createReadNode"
     label = "Read From Rendered"
     value = (
-        "import write_to_read;"
-        "write_to_read.write_to_read(nuke.thisNode(), allow_relative=False)"
+        "from ayon_nuke.api.utils import read_from_rendered;"
+        "read_from_rendered(nuke.thisNode())"
     )
     knob = nuke.PyScript_Knob(name, label, value)
     knob.clearFlag(nuke.STARTLINE)
@@ -1241,8 +1332,8 @@ def add_button_clear_rendered(node):
     name = "clearRendered"
     label = "Clear Rendered"
     value = (
-        "import clear_rendered;"
-        "clear_rendered.clear_rendered_from_node(nuke.thisNode())"
+        "from ayon_nuke.api.utils import clear_rendered_from_node;"
+        "clear_rendered_from_node(nuke.thisNode())"
     )
     knob = nuke.PyScript_Knob(name, label, value)
     node.addKnob(knob)
@@ -1411,7 +1502,8 @@ def create_write_node(
 
     # build file path to workfiles
     data["work"] = get_work_default_directory(data)
-    fpath = StringTemplate(data["fpath_template"]).format_strict(data)
+    fpath_template = get_render_path_template(data["fpath_template"], ext)
+    fpath = StringTemplate(fpath_template).format_strict(data)
     if has_tcl_expressions(fpath):
         fpath = nuke.tcl("subst", fpath)
 
@@ -2464,6 +2556,9 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
             node['frame_range'].setValue(frame_range)
             node['frame_range_lock'].setValue(True)
 
+        if nuke.GUI and not frame_start <= nuke.frame() <= frame_end:
+            nuke.frame(frame_start)
+
         if not ASSIST:
             set_node_data(
                 self._root_node,
@@ -2492,7 +2587,11 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
             "name": project_name
         }
 
-        if any(x_ for x_ in format_data.values() if x_ is None):
+        pixel_aspect = format_data["pixel_aspect"]
+        if (
+            any(value is None for value in format_data.values())
+            or pixel_aspect <= 0
+        ):
             msg = ("Missing set shot attributes in DB."
                    "\nContact your supervisor!."
                    "\n\nWidth: `{width}`"
@@ -2500,25 +2599,44 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
                    "\nPixel Aspect: `{pixel_aspect}`").format(**format_data)
             log.error(msg)
             nuke.message(msg)
+            return
 
-        existing_format = None
+        root_format = None
         for format in nuke.formats():
             if format_data["name"] == format.name():
-                existing_format = format
+                root_format = format
                 break
 
-        if existing_format:
-            # Enforce existing format to be correct.
-            existing_format.setWidth(format_data["width"])
-            existing_format.setHeight(format_data["height"])
-            existing_format.setPixelAspect(format_data["pixel_aspect"])
-        else:
-            format_string = self.make_format_string(**format_data)
+        if root_format is None:
+            # Nuke parses decimals in a format string with the process
+            # locale, so the pixel aspect is set on the format instead.
+            # The whole number is only a placeholder: it is replaced by
+            # `setPixelAspect` below, and keeps a name like `2024_show`
+            # from being read as the pixel aspect.
+            format_string = "{width} {height} 1 {name}".format(
+                **format_data)
             log.info("Creating new format: {}".format(format_string))
-            nuke.addFormat(format_string)
+            root_format = nuke.addFormat(format_string)
+
+        # Enforce the format to be correct.
+        root_format.setWidth(int(format_data["width"]))
+        root_format.setHeight(int(format_data["height"]))
+        root_format.setPixelAspect(pixel_aspect)
+
+        # Make sure the placeholder pixel aspect did not stay, it would
+        # silently publish square pixels for an anamorphic task.
+        if abs(root_format.pixelAspect() - pixel_aspect) > 1e-4:
+            log.warning(
+                "Format %r has pixel aspect %r instead of %r.",
+                root_format.name(),
+                root_format.pixelAspect(),
+                pixel_aspect,
+            )
 
         try:
-            nuke.root()["format"].setValue(format_data["name"])
+            # Use the name of the format itself, not a name assumed to
+            # have been parsed from the format string.
+            nuke.root()["format"].setValue(root_format.name())
             log.info("Root format is set.")
 
         except Exception as error:
@@ -2534,6 +2652,11 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
         update_node_graph()
 
     def make_format_string(self, **kwargs):
+        """Format string of a Nuke format.
+
+        Not used by `reset_resolution` anymore: Nuke reads the decimals of
+        the string with the process locale. Kept for studio code.
+        """
         if kwargs.get("r"):
             return (
                 "{width} "
@@ -2559,7 +2682,8 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
         # add colorspace menu item
         self.set_colorspace()
 
-    def set_favorites(self):
+    @staticmethod
+    def set_favorites():
         from .utils import set_context_favorites, FavoriteDef
 
         work_dir = os.getenv("AYON_WORKDIR")

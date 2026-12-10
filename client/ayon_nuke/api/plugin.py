@@ -8,7 +8,7 @@ import pathlib
 import random
 import string
 from collections import defaultdict
-from typing import Optional
+from typing import Iterable, Optional, Union
 
 import ayon_api
 import pyblish.api
@@ -49,9 +49,12 @@ from .lib import (
     duplicate_viewer_input_process_node,
     get_filenames_without_hash,
     get_work_default_directory,
+    get_render_path_template,
     link_knobs,
     get_version_from_path,
+    is_write_version_synced,
     convert_knob_value_to_correct_type,
+    sanitize_node_name,
 )
 from .pipeline import (
     list_instances,
@@ -179,13 +182,14 @@ class NukeCreator(Creator):
     def _get_current_selected_nodes(
         self,
         pre_create_data,
-        class_name: str = None,
+        class_name: Optional[Union[str, Iterable[str]]] = None,
     ):
         """Get current node selection.
 
         Arguments:
             pre_create_data (dict): The creator initial data.
-            class_name (Optional[str]): Filter on a class name.
+            class_name (Optional[Union[str, Iterable[str]]]): Filter on
+                one or more class names.
 
         Returns:
             list[nuke.Node]: node selection.
@@ -195,19 +199,26 @@ class NukeCreator(Creator):
 
         if use_selection:
             selected_nodes = nuke.selectedNodes()
+            if not selected_nodes:
+                return []
         else:
             selected_nodes = nuke.allNodes()
 
         if class_name:
+            class_names = (
+                (class_name,)
+                if isinstance(class_name, str)
+                else tuple(class_name)
+            )
             # Allow class name implicit last versions of class names like
             # `Camera` to match any of its explicit versions, e.g.
             # `Camera3` or `Camera4`.
-            if not class_name[-1].isdigit():
-                # Match name with any digit
-                pattern = rf"^{class_name}\d*$"
-            else:
-                pattern = class_name
-            regex = re.compile(pattern)
+            patterns = [
+                rf"{re.escape(name)}\d*" if not name[-1].isdigit()
+                else re.escape(name)
+                for name in class_names
+            ]
+            regex = re.compile(rf"^(?:{'|'.join(patterns)})$")
             selected_nodes = [
                 node
                 for node in selected_nodes
@@ -234,7 +245,7 @@ class NukeCreator(Creator):
 
         try:
             instance_node = self.create_instance_node(
-                product_name,
+                sanitize_node_name(product_name),
                 node_type=instance_data.pop("node_type", None),
                 node_selection=node_selection,
             )
@@ -261,16 +272,18 @@ class NukeCreator(Creator):
 
     def collect_instances(self):
         cached_instances = _collect_and_cache_nodes(self)
-        attr_def_keys = {
-            attr_def.key
-            for attr_def in self.get_instance_attr_defs()
-        }
-        attr_def_keys.discard(None)
 
         for (node, data) in cached_instances[self.identifier]:
             created_instance = CreatedInstance.from_existing(
                 data, self
             )
+            attr_def_keys = {
+                attr_def.key
+                for attr_def in self.get_attr_defs_for_instance(
+                    created_instance
+                )
+            }
+            attr_def_keys.discard(None)
 
             self.apply_staging_dir(created_instance)
             created_instance.transient_data["node"] = node
@@ -296,7 +309,7 @@ class NukeCreator(Creator):
             # update instance node name if product name changed
             if "productName" in changes.changed_keys:
                 instance_node.setName(
-                    changes["productName"].new_value
+                    sanitize_node_name(changes["productName"].new_value)
                 )
 
             set_node_data(
@@ -401,10 +414,7 @@ class NukeWriteCreator(NukeCreator):
             class_name=class_name,
         )
 
-        if not selected_nodes:
-            raise NukeCreatorError("No active selection")
-
-        elif len(selected_nodes) > 1:
+        if len(selected_nodes) > 1:
             raise NukeCreatorError("Select only one node")
 
         return selected_nodes
@@ -440,7 +450,8 @@ class NukeWriteCreator(NukeCreator):
         formatting_data.update({"ext": ext[1:]})
 
         # Retieve render template and staging directory.
-        fpath_template = self.temp_rendering_path_template
+        fpath_template = get_render_path_template(
+            self.temp_rendering_path_template, ext)
         formatting_data["work"] = get_work_default_directory(formatting_data)
         fpath = StringTemplate(fpath_template).format_strict(formatting_data)
 
@@ -871,7 +882,7 @@ class NukeGroupLoader(LoaderPlugin):
         """
 
         namespace = namespace or context["folder"]["name"]
-        object_name = "{}_{}".format(name, namespace)
+        object_name = sanitize_node_name(f"{name}_{namespace}")
 
         group_node = self._create_group(object_name, context)
         self._call_on_load(group_node, namespace, context, options)
@@ -1037,11 +1048,12 @@ class ExporterReview(object):
         self.staging_dir = self.instance.data["stagingDir"]
         self.collection = self.instance.data.get("collection", None)
         self.data = {"representations": []}
-        if self.instance.data.get("stagingDir_is_custom"):
+        if is_write_version_synced(self.instance.data):
             self.staging_dir = self._update_staging_dir(
                 self.instance.context.data["currentFile"],
                 self.staging_dir
             )
+            os.makedirs(self.staging_dir, exist_ok=True)
 
     def get_file_info(self):
         if self.collection:

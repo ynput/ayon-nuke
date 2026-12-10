@@ -250,14 +250,12 @@ def trigger_on_app_launch() -> None:
     """Build the workfile template during application launch."""
     builder = NukeTemplateBuilder(registered_host())
     builder.trigger_on_app_launch()
-    WorkfileSettings().set_context_settings()
 
 
 def trigger_on_new_file() -> None:
     """Build the workfile template when a new file is created."""
     builder = NukeTemplateBuilder(registered_host())
     builder.trigger_on_new_file()
-    WorkfileSettings().set_context_settings()
 
 
 def build_workfile_template():
