@@ -72,6 +72,7 @@ class ExtractCamera(publish.Extractor):
         last_frame = int(nuke.root()["last_frame"].getValue())
         step = 1
         output_range = str(nuke.FrameRange(first_frame, last_frame, step))
+        view = nuke.views()[0]
 
         rm_nodes = []
         self.log.debug("Creating additional nodes for 3D Camera Extractor")
@@ -93,7 +94,7 @@ class ExtractCamera(publish.Extractor):
         with maintained_selection():
             # bake camera with axeses onto word coordinate XYZ
             rm_n = bakeCameraWithAxeses(
-                camera_node, output_range)
+                camera_node, output_range, view)
             rm_nodes.append(rm_n)
 
             # create scene node
@@ -112,7 +113,9 @@ class ExtractCamera(publish.Extractor):
             nuke.execute(
                 wg_n,
                 int(first_frame),
-                int(last_frame)
+                int(last_frame),
+                1,
+                [view],
             )
             # erase additional nodes
             for n in rm_nodes:
@@ -148,9 +151,11 @@ class ExtractCamera(publish.Extractor):
             instance.name, file_path))
 
 
-def bakeCameraWithAxeses(camera_node, output_range):
+def bakeCameraWithAxeses(camera_node, output_range, view):
     """Bake the entire parent hierarchy of axes into the camera,
     transforming it into world XYZ coordinates.
+
+    Knob values are read for `view`.
     """
     bakeFocal = False
     bakeHaperture = False
@@ -164,30 +169,33 @@ def bakeCameraWithAxeses(camera_node, output_range):
     new_cam_n['translate'].setAnimated()
 
     old_focal = camera_node['focal']
-    if old_focal.isAnimated() and not (old_focal.animation(0).constant()):
+    if old_focal.isAnimated(view=view) and not (
+            old_focal.animation(0, view=view).constant()):
         new_cam_n['focal'].setAnimated()
         bakeFocal = True
     else:
-        new_cam_n['focal'].setValue(old_focal.value())
+        new_cam_n['focal'].setValue(old_focal.value(view=view))
 
     old_haperture = camera_node['haperture']
-    if old_haperture.isAnimated() and not (
-            old_haperture.animation(0).constant()):
+    if old_haperture.isAnimated(view=view) and not (
+            old_haperture.animation(0, view=view).constant()):
         new_cam_n['haperture'].setAnimated()
         bakeHaperture = True
     else:
-        new_cam_n['haperture'].setValue(old_haperture.value())
+        new_cam_n['haperture'].setValue(old_haperture.value(view=view))
 
     old_vaperture = camera_node['vaperture']
-    if old_vaperture.isAnimated() and not (
-            old_vaperture.animation(0).constant()):
+    if old_vaperture.isAnimated(view=view) and not (
+            old_vaperture.animation(0, view=view).constant()):
         new_cam_n['vaperture'].setAnimated()
         bakeVaperture = True
     else:
-        new_cam_n['vaperture'].setValue(old_vaperture.value())
+        new_cam_n['vaperture'].setValue(old_vaperture.value(view=view))
 
-    new_cam_n['win_translate'].setValue(camera_node['win_translate'].value())
-    new_cam_n['win_scale'].setValue(camera_node['win_scale'].value())
+    new_cam_n['win_translate'].setValue(
+        camera_node['win_translate'].value(view=view))
+    new_cam_n['win_scale'].setValue(
+        camera_node['win_scale'].value(view=view))
 
     for x in nuke.FrameRange(output_range):
         math_matrix = nuke.math.Matrix4()
@@ -195,7 +203,7 @@ def bakeCameraWithAxeses(camera_node, output_range):
             for z in range(camera_matrix.width()):
                 matrix_pointer = z + (y * camera_matrix.width())
                 math_matrix[matrix_pointer] = camera_matrix.getValueAt(
-                    x, (y + (z * camera_matrix.width())))
+                    x, (y + (z * camera_matrix.width())), view=view)
 
         rot_matrix = nuke.math.Matrix4(math_matrix)
         rot_matrix.rotationOnly()
@@ -205,17 +213,20 @@ def bakeCameraWithAxeses(camera_node, output_range):
         new_cam_n['rotate'].setValueAt(math.degrees(rot[1]), x, 1)
         new_cam_n['rotate'].setValueAt(math.degrees(rot[2]), x, 2)
         new_cam_n['translate'].setValueAt(
-            camera_matrix.getValueAt(x, 3), x, 0)
+            camera_matrix.getValueAt(x, 3, view=view), x, 0)
         new_cam_n['translate'].setValueAt(
-            camera_matrix.getValueAt(x, 7), x, 1)
+            camera_matrix.getValueAt(x, 7, view=view), x, 1)
         new_cam_n['translate'].setValueAt(
-            camera_matrix.getValueAt(x, 11), x, 2)
+            camera_matrix.getValueAt(x, 11, view=view), x, 2)
 
         if bakeFocal:
-            new_cam_n['focal'].setValueAt(old_focal.getValueAt(x), x)
+            new_cam_n['focal'].setValueAt(
+                old_focal.getValueAt(x, view=view), x)
         if bakeHaperture:
-            new_cam_n['haperture'].setValueAt(old_haperture.getValueAt(x), x)
+            new_cam_n['haperture'].setValueAt(
+                old_haperture.getValueAt(x, view=view), x)
         if bakeVaperture:
-            new_cam_n['vaperture'].setValueAt(old_vaperture.getValueAt(x), x)
+            new_cam_n['vaperture'].setValueAt(
+                old_vaperture.getValueAt(x, view=view), x)
 
     return new_cam_n
