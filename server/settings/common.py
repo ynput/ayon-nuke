@@ -66,7 +66,7 @@ class Formatable(BaseSettingsModel):
         title="Template"
     )
     to_type: str = SettingsField(
-        "Text",
+        "text",
         title="To Knob type",
         enum_resolver=formatable_knob_type_enum,
     )
