@@ -172,7 +172,7 @@ class BakingStreamFilterModel(BaseSettingsModel):
 
 
 class ReformatNodesRepositionNodes(BaseSettingsModel):
-    node_class: str = SettingsField(title="Node class")
+    node_class: str = SettingsField("", title="Node class")
     knobs: list[KnobModel] = SettingsField(
         default_factory=list,
         title="Node knobs")
@@ -212,7 +212,7 @@ class WriteKnobsModel(BaseSettingsModel):
 
 
 class IntermediateOutputModel(BaseSettingsModel):
-    name: str = SettingsField(title="Output name")
+    name: str = SettingsField("", title="Output name")
     publish: bool = SettingsField(
         False,
         title="Publish"

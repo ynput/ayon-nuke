@@ -5,11 +5,11 @@ class ScriptsmenuSubmodel(BaseSettingsModel):
     """Item Definition"""
     _isGroup = True
 
-    type: str = SettingsField(title="Type")
-    command: str = SettingsField(title="Command")
-    sourcetype: str = SettingsField(title="Source Type")
-    title: str = SettingsField(title="Title")
-    tooltip: str = SettingsField(title="Tooltip")
+    type: str = SettingsField("", title="Type")
+    command: str = SettingsField("", title="Command")
+    sourcetype: str = SettingsField("", title="Source Type")
+    title: str = SettingsField("", title="Title")
+    tooltip: str = SettingsField("", title="Tooltip")
     shortcut: str = SettingsField(
         "",
         title="Shortcut",

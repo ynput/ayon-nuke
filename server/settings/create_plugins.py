@@ -91,6 +91,7 @@ class ConditionalReviewableModel(BaseSettingsModel):
 
 class PrenodeModel(BaseSettingsModel):
     name: str = SettingsField(
+        "",
         title="Node name",
         description=(
             "Node name, use this as the name in 'Incoming dependency' on other"
@@ -125,6 +126,7 @@ class PrenodeModel(BaseSettingsModel):
 class ProductTypeItemModel(BaseSettingsModel):
     _layout = "compact"
     product_type: str = SettingsField(
+        "",
         title="Product type",
         description="Product type name"
     )
