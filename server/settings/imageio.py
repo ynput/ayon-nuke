@@ -151,7 +151,7 @@ class WorkfileColorspaceSettings(BaseSettingsModel):
     )
 
     native_ocio_config: str = SettingsField(
-        "",
+        "aces_1.2",
         title="Native OpenColorIO Config",
         description=(
             "Nuke native OCIO config. The number between between the brackets"

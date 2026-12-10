@@ -173,7 +173,7 @@ class CreateWriteRenderModel(DefaultPluginModel):
         description=DISABLE_REVIEW_TOGGLE_DESCRIPTION,
     )
     render_target: str = SettingsField(
-        "",
+        "local",
         enum_resolver=render_target_enum,
         conditional_enum=True,
         title="Render target",
@@ -223,7 +223,7 @@ class CreateDeepWriteRenderModel(DefaultPluginModel):
         description=DISABLE_REVIEW_TOGGLE_DESCRIPTION,
     )
     render_target: str = SettingsField(
-        "",
+        "local",
         enum_resolver=render_target_enum,
         conditional_enum=True,
         title="Render target",
@@ -273,7 +273,7 @@ class CreateWritePrerenderModel(DefaultPluginModel):
         conditional_enum=True,
     )
     render_target: str = SettingsField(
-        "",
+        "local",
         enum_resolver=render_target_enum,
         conditional_enum=True,
         title="Render target",
@@ -322,7 +322,7 @@ class CreateDeepWritePrerenderModel(DefaultPluginModel):
         conditional_enum=True,
     )
     render_target: str = SettingsField(
-        "",
+        "local",
         enum_resolver=render_target_enum,
         conditional_enum=True,
         title="Render target",
@@ -370,7 +370,7 @@ class CreateWriteImageModel(DefaultPluginModel):
         conditional_enum=True,
     )
     render_target: str = SettingsField(
-        "",
+        "local",
         enum_resolver=render_target_enum,
         conditional_enum=True,
         title="Render target",

@@ -290,7 +290,7 @@ class FVFXScopeOfWorkModel(BaseSettingsModel):
 
 class ExtractCameraFormatModel(BaseSettingsModel):
     export_camera_format: str = SettingsField(
-        "",
+        "abc",
         enum_resolver=nuke_export_formats_enum,
         conditional_enum=True,
         title="Camera export format",
