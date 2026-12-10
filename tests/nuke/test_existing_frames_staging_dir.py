@@ -372,6 +372,70 @@ def test_review_mov_is_baked_into_its_own_custom_staging_dir(
     assert os.path.isfile(os.path.join(baked_dir, repre["files"]))
 
 
+def _outside_staging_dir(shot, tmp_path):
+    """A custom staging dir (v004) that the Write node does not render into."""
+    staging_dir = tmp_path / "staging" / "renderMain" / "v004"
+    staging_dir.mkdir(parents=True)
+    return staging_dir
+
+
+@pytest.mark.parametrize("render_target", RENDERED_HERE)
+def test_review_staging_dir_is_made_when_the_write_renders_elsewhere(
+    shot, collect, tmp_path, render_target
+):
+    """The workfile version folder of the review exists, local and farm.
+
+    Nothing else makes it when the Write renders outside the staging dir.
+    """
+    staging_dir = _outside_staging_dir(shot, tmp_path)
+    instance = make_instance(shot, render_target)
+    instance.data["stagingDir"] = _posix(staging_dir)
+    collect(instance)
+    baked_dir = staging_dir.parent / "v011"
+    assert not baked_dir.exists()
+    klass = types.SimpleNamespace(log=logging.getLogger(__name__))
+
+    exporter = plugin.ExporterReview(klass, instance)
+
+    assert _norm(exporter.staging_dir) == _norm(baked_dir)
+    assert baked_dir.is_dir()
+    # The staging dir of the collected instance is left alone.
+    assert _norm(instance.data["stagingDir"]) == _norm(staging_dir)
+
+
+def test_review_staging_dir_may_exist_already(shot, collect, tmp_path):
+    """A second publish, or a folder the render made, is not an error."""
+    staging_dir = _outside_staging_dir(shot, tmp_path)
+    baked_dir = staging_dir.parent / "v011"
+    baked_dir.mkdir()
+    (baked_dir / "kept.txt").write_text("kept")
+    instance = make_instance(shot, "local")
+    instance.data["stagingDir"] = _posix(staging_dir)
+    collect(instance)
+    klass = types.SimpleNamespace(log=logging.getLogger(__name__))
+
+    plugin.ExporterReview(klass, instance)
+    plugin.ExporterReview(klass, instance)
+
+    assert (baked_dir / "kept.txt").read_text() == "kept"
+
+
+def test_review_staging_dir_is_not_moved_without_version_sync(
+    shot, collect, tmp_path
+):
+    """Without a custom staging dir nothing moves and no folder is made."""
+    staging_dir = _outside_staging_dir(shot, tmp_path)
+    instance = make_instance(shot, "local", custom=False)
+    instance.data["stagingDir"] = _posix(staging_dir)
+    collect(instance)
+    klass = types.SimpleNamespace(log=logging.getLogger(__name__))
+
+    exporter = plugin.ExporterReview(klass, instance)
+
+    assert _norm(exporter.staging_dir) == _norm(staging_dir)
+    assert not (staging_dir.parent / "v011").exists()
+
+
 def test_slate_is_extracted_next_to_the_existing_frames(
     shot, collect, monkeypatch
 ):
