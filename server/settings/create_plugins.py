@@ -12,15 +12,17 @@ INSTANCE_ATTRIBUTES_DESCRIPTION: str = (
     - Reviewable: Mark the output as reviewable, allowing transcoding and
         e.g. uploading as reviewable to production tracker (depending on
         what tags are sets for reviewables)
-    - Farm rendering: Enables the setting to render the output on the farm.
-        The artist can still decide to render locally or on the farm using
-        attributes in the publisher UI.
-    - Use range Limit: Enables the write node to use the range limit from
-        the created parent instance render node, so that this write node
-        ONLY renders the frames within the frame range.
-    - Render On Farm: Adds a button on the Nuke node that will submit the
-        render of the write node to the farm **without** triggering the
-        regular publish logic. This is useful for quick test renders.
+    - Allow farm rendering (publish): Adds the farm render targets to the
+        instance, so the artist can choose in the publisher UI to render
+        locally or on the farm as part of the publish.
+    - Limit to custom range: Turns on the Write node's "limit to range"
+        with the workfile frame range (the active frame for stills) and
+        shows the frame range on the instance node, so the artist can
+        render a custom frame range. Validate Frame Range still checks
+        renders and prerenders against the task frame range.
+    - Render On Farm button (no publish): Adds a "Render On Farm" button on
+        the Nuke node that submits the render of the write node to the farm
+        **without** publishing it. This is useful for quick test renders.
     - Slate Generation: When enabled, a slate frame is generated and
         prepended to the rendered sequence before publishing.
         Slater addon is required
@@ -36,7 +38,7 @@ PRENODES_LIST_DESCRIPTION: str = (
 RENDER_TARGET_DESCRIPTION: str = (
     "Set default render target for renders.\n\n"
     "Note: The *farm* related options are only valid if instance attributes "
-    "includes 'Farm Rendering'."
+    "includes 'Allow farm rendering (publish)'."
 )
 DISABLE_REVIEW_TOGGLE_DESCRIPTION: str = (
     "At which task types context should the `Review` toggle be is showing. "
@@ -58,9 +60,12 @@ def instance_attributes_enum():
     """Return create write instance attributes."""
     return [
         {"value": "reviewable", "label": "Reviewable"},
-        {"value": "farm_rendering", "label": "Farm rendering"},
-        {"value": "use_range_limit", "label": "Use range limit"},
-        {"value": "render_on_farm", "label": "Render On Farm"},
+        {"value": "farm_rendering", "label": "Allow farm rendering (publish)"},
+        {"value": "use_range_limit", "label": "Limit to custom range"},
+        {
+            "value": "render_on_farm",
+            "label": "Render On Farm button (no publish)"
+        },
         {"value": "slate_gen", "label": "Slate Generation"},
         {"value": "conditional_reviewable", "label": "Conditional Reviewable"}
     ]
