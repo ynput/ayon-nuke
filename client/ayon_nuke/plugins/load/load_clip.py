@@ -1,24 +1,33 @@
 from copy import deepcopy
 
 import nuke
-from ayon_core.lib import BoolDef, EnumDef, Logger
-from ayon_core.lib.transcoding import IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
-from ayon_core.pipeline import get_representation_path
+
+from ayon_core.lib import BoolDef, EnumDef
+from ayon_core.lib import Logger
+from ayon_core.pipeline import (
+    get_representation_path,
+)
 from ayon_core.pipeline.colorspace import (
-    get_current_context_imageio_config_preset,
     get_imageio_file_rules_colorspace_from_filepath,
+    get_current_context_imageio_config_preset,
 )
-from ayon_nuke.api import (
-    colorspace_exists_on_node,
-    containerise,
-    plugin,
-    update_container,
-)
-from ayon_nuke.api.command import undo_chunk
 from ayon_nuke.api.lib import (
     get_imageio_input_colorspace,
     maintained_selection,
+    sanitize_node_name,
 )
+from ayon_nuke.api import (
+    containerise,
+    update_container,
+    colorspace_exists_on_node
+)
+from ayon_nuke.api.command import undo_chunk
+
+from ayon_core.lib.transcoding import (
+    VIDEO_EXTENSIONS,
+    IMAGE_EXTENSIONS
+)
+from ayon_nuke.api import plugin
 
 
 class LoadClip(plugin.NukeLoader):
@@ -217,8 +226,6 @@ class LoadClip(plugin.NukeLoader):
         if add_retime and version_data.get("retime"):
             data_imprint["addRetime"] = True
 
-        read_node["tile_color"].setValue(int("0x4ecd25ff", 16))
-
         container = containerise(
             read_node,
             name=name,
@@ -226,8 +233,7 @@ class LoadClip(plugin.NukeLoader):
             context=context,
             loader=self.__class__.__name__,
             data=data_imprint)
-
-        self.update_node_color(read_node)  # after containerise
+        self.update_node_color(read_node)
 
         if add_retime and version_data.get("retime"):
             self._make_retimes(
@@ -362,7 +368,8 @@ class LoadClip(plugin.NukeLoader):
             "source": version_attributes.get("source"),
             "handleStart": str(handle_start),
             "handleEnd": str(handle_end),
-            "fps": str(version_attributes.get("fps"))
+            "fps": str(version_attributes.get("fps")),
+            "project_name": project_name,
         }
 
         # Update the imprinted representation
@@ -415,8 +422,8 @@ class LoadClip(plugin.NukeLoader):
 
     @undo_chunk("Remove Clip")
     def remove(self, container):
+        # The node is a Read or DeepRead node, see the node type option
         read_node = container["node"]
-        assert read_node.Class() == "Read", "Must be Read"
 
         # update undo name
         name = container.get("name") or read_node.name()
@@ -449,6 +456,11 @@ class LoadClip(plugin.NukeLoader):
         last_node = None
         source_id = self.get_container_id(parent_node)
         self.log.debug("__ source_id: {}".format(source_id))
+        # On update the loader has no container id of its own: mark the
+        # re-created retime nodes with the read node's id, so they stay
+        # its members (cleared by the next update, seen by Load Effects).
+        if source_id:
+            self.container_id = source_id
         self.log.debug("__ members: {}".format(
             self.get_members(parent_node)))
 
@@ -528,7 +540,7 @@ class LoadClip(plugin.NukeLoader):
             "class_name": self.__class__.__name__
         }
 
-        return self.node_name_template.format(**name_data)
+        return sanitize_node_name(self.node_name_template.format(**name_data))
 
     def _get_colorspace_data(
         self, project_name, version_entity, repre_entity, filepath

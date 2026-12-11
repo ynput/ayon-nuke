@@ -1,14 +1,19 @@
 import nuke
+
 from ayon_core.pipeline import (
     get_representation_path,
+)
+from ayon_nuke.api.command import undo_chunk
+from ayon_nuke.api.lib import (
+    color_to_int,
+    maintained_selection,
+    sanitize_node_name,
 )
 from ayon_nuke.api import (
     containerise,
     plugin,
     update_container,
 )
-from ayon_nuke.api.command import undo_chunk
-from ayon_nuke.api.lib import color_to_int, maintained_selection
 
 
 class AlembicModelLoader(plugin.NukeLoader):
@@ -29,21 +34,21 @@ class AlembicModelLoader(plugin.NukeLoader):
     label = "Load Geo"
     icon = "cube"
     color = "orange"
-
-    node_color_latest   = color_to_int(78, 205, 145)   # 0x4ecd91ff
+    node_color_latest = color_to_int(78, 205, 145)  # 0x4ecd91ff
     node_color_outdated = color_to_int(216, 132, 103)  # 0xd88467ff
 
     @undo_chunk("Load Alembic Geo")
     def load(self, context, name, namespace, data):
         # get main variables
         version_entity = context["version"]
+
         version_attributes = version_entity["attrib"]
         first = version_attributes.get("frameStart")
         last = version_attributes.get("frameEnd")
         fps = version_attributes.get("fps") or nuke.root()["fps"].getValue()
 
         namespace = namespace or context["folder"]["name"]
-        object_name = "{}_{}".format(name, namespace)
+        object_name = sanitize_node_name(f"{name}_{namespace}")
 
         # prepare data for imprinting
         data_imprint = {
@@ -78,9 +83,8 @@ class AlembicModelLoader(plugin.NukeLoader):
             namespace=namespace,
             context=context,
             loader=self.__class__.__name__,
-            data=data_imprint,
-        )
-        self.update_node_color(model_node)  # after containerise
+            data=data_imprint)
+        self.update_node_color(model_node)
         return container
 
     @undo_chunk("Update Alembic Geo")
@@ -101,6 +105,7 @@ class AlembicModelLoader(plugin.NukeLoader):
             None
         """
         # Get version from io
+        project_name = context["project"]["name"]
         version_entity = context["version"]
         repre_entity = context["representation"]
 
@@ -118,7 +123,8 @@ class AlembicModelLoader(plugin.NukeLoader):
             "representation": repre_entity["id"],
             "frameStart": first,
             "frameEnd": last,
-            "version": version_entity["version"]
+            "version": version_entity["version"],
+            "project_name": project_name,
         }
 
         # add additional metadata from the version to imprint to Avalon knob
@@ -139,7 +145,7 @@ class AlembicModelLoader(plugin.NukeLoader):
         )
 
         container = update_container(model_node, data_imprint)
-        self.update_node_color(model_node)  # after update_container
+        self.update_node_color(model_node)
         return container
 
     def _select_all_items(self, node):

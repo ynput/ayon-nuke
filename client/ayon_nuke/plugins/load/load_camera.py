@@ -1,12 +1,19 @@
 import nuke
-from ayon_core.pipeline import get_representation_path
+
+from ayon_core.pipeline import (
+    get_representation_path,
+)
 from ayon_nuke.api import (
     containerise,
     plugin,
     update_container,
 )
-from ayon_nuke.api.command import undo_chunk
-from ayon_nuke.api.lib import maintained_selection
+from ayon_nuke.api.command import knob_values, undo_chunk
+from ayon_nuke.api.lib import (
+    color_to_int,
+    maintained_selection,
+    sanitize_node_name,
+)
 
 
 class AlembicCameraLoader(plugin.NukeLoader):
@@ -25,6 +32,8 @@ class AlembicCameraLoader(plugin.NukeLoader):
 
     icon = "camera"
     color = "orange"
+    node_color_latest = color_to_int(52, 105, 255)  # 0x3469ffff
+    node_color_outdated = color_to_int(216, 132, 103)  # 0xd88467ff
 
     @undo_chunk("Load Alembic Camera")
     def load(self, context, name, namespace, data):
@@ -37,7 +46,7 @@ class AlembicCameraLoader(plugin.NukeLoader):
         fps = version_attributes.get("fps") or nuke.root()["fps"].getValue()
 
         namespace = namespace or context["folder"]["name"]
-        object_name = "{}_{}".format(name, namespace)
+        object_name = sanitize_node_name(f"{name}_{namespace}")
 
         # prepare data for imprinting
         # add additional metadata from the version to imprint to metadata knob
@@ -45,9 +54,9 @@ class AlembicCameraLoader(plugin.NukeLoader):
             "frameStart": first,
             "frameEnd": last,
             "version": version_entity["version"],
+            "source": version_attributes["source"],
+            "fps": version_attributes["fps"]
         }
-        for k in ["source", "fps"]:
-            data_imprint[k] = version_attributes[k]
 
         # getting file path
         file = self.filepath_from_context(context).replace("\\", "/")
@@ -57,34 +66,22 @@ class AlembicCameraLoader(plugin.NukeLoader):
             try:
                 camera_node = nuke.createNode(
                     "Camera3",
-                    "name {} file {} read_from_file True".format(
-                        object_name, file),
+                    f"name {object_name}",
                     inpanel=False,
                 )
             except RuntimeError: # older nuke version
                 camera_node = nuke.createNode(
                     "Camera2",
-                    "name {} file {} read_from_file True".format(
-                        object_name, file),
+                    f"name {object_name}",
                     inpanel=False,
                 )
 
-            # get the actual name of the camera node
-            # might be different if a the desired name is already in use
-            object_name = camera_node.name()
-
-            camera_node.forceValidate()
+        with knob_values({
+            camera_node["suppress_dialog"]: True,
+        }):
+            camera_node["read_from_file"].setValue(True)
+            camera_node["file"].setValue(file)  # set file after making sure "read_from_file" is True  # noqa: E501
             camera_node["frame_rate"].setValue(float(fps))
-
-            # workaround because nuke's bug is not adding
-            # animation keys properly
-            xpos = camera_node.xpos()
-            ypos = camera_node.ypos()
-            nuke.nodeCopy("%clipboard%")
-            nuke.delete(camera_node)
-            nuke.nodePaste("%clipboard%")
-            camera_node = nuke.toNode(object_name)
-            camera_node.setXYpos(xpos, ypos)
 
         container = containerise(
             node=camera_node,
@@ -93,7 +90,7 @@ class AlembicCameraLoader(plugin.NukeLoader):
             context=context,
             loader=self.__class__.__name__,
             data=data_imprint)
-        self.update_node_color(camera_node)  # after containerise
+        self.update_node_color(camera_node)
         return container
 
     @undo_chunk("Update Alembic Camera")
@@ -128,54 +125,29 @@ class AlembicCameraLoader(plugin.NukeLoader):
             "representation": repre_entity["id"],
             "frameStart": first,
             "frameEnd": last,
-            "version": version_entity["version"]
+            "version": version_entity["version"],
+            "source": version_attributes["source"],
+            "fps": version_attributes["fps"],
+            "project_name": context["project"]["name"],
         }
-
-        # add attributes from the version to imprint to metadata knob
-        for k in ["source", "fps"]:
-            data_imprint[k] = version_attributes[k]
 
         # getting file path
         file = get_representation_path(repre_entity).replace("\\", "/")
 
-        with maintained_selection():
-            camera_node = container["node"]
-            camera_node['selected'].setValue(True)
-
-            # collect input output dependencies
-            dependencies = camera_node.dependencies()
-            dependent = camera_node.dependent()
-
-            camera_node["frame_rate"].setValue(float(fps))
+        camera_node = container["node"]
+        with knob_values({
+            camera_node["suppress_dialog"]: True,
+        }):
+            camera_node["read_from_file"].setValue(True)
             camera_node["file"].setValue(file)
-
-            # workaround because nuke's bug is
-            # not adding animation keys properly
-            xpos = camera_node.xpos()
-            ypos = camera_node.ypos()
-            nuke.nodeCopy("%clipboard%")
-            camera_name = camera_node.name()
-            nuke.delete(camera_node)
-            nuke.nodePaste("%clipboard%")
-            camera_node = nuke.toNode(camera_name)
-            camera_node.setXYpos(xpos, ypos)
-
-            # link to original input nodes
-            for i, input in enumerate(dependencies):
-                camera_node.setInput(i, input)
-            # link to original output nodes
-            for d in dependent:
-                index = next((i for i, dpcy in enumerate(
-                              d.dependencies())
-                              if camera_node is dpcy), 0)
-                d.setInput(index, camera_node)
+            camera_node["frame_rate"].setValue(float(fps))
 
         self.log.info(
             "updated to version: {}".format(version_entity["version"])
         )
 
         container = update_container(camera_node, data_imprint)
-        self.update_node_color(camera_node)  # after update_container
+        self.update_node_color(camera_node)
         return container
 
     def switch(self, container, context):

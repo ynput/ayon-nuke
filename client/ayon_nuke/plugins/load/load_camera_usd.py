@@ -1,11 +1,17 @@
 import nuke
+
 from ayon_nuke.api import (
     containerise,
     plugin,
     update_container,
 )
 from ayon_nuke.api.command import undo_chunk
-from ayon_nuke.api.lib import color_to_int, maintained_selection
+from ayon_nuke.api.lib import (
+    color_to_int,
+    maintained_selection,
+    sanitize_node_name,
+)
+
 from pxr import Usd, UsdGeom
 
 
@@ -27,9 +33,8 @@ class UsdCameraLoader(plugin.NukeLoader):
     product_types = product_base_types
     representations = {"*"}
 
-    node_color_latest   = color_to_int(52, 105, 255)   # 0x3469ffff
+    node_color_latest = color_to_int(52, 105, 255)  # 0x3469ffff
     node_color_outdated = color_to_int(216, 132, 103)  # 0xd88467ff
-
     settings_category = "nuke"
 
     @undo_chunk("Load USD Camera")
@@ -39,7 +44,7 @@ class UsdCameraLoader(plugin.NukeLoader):
         fps = version_attributes.get("fps") or nuke.root()["fps"].getValue()
 
         namespace: str = namespace or context["folder"]["name"]
-        object_name: str = "{}_{}".format(name, namespace)
+        object_name: str = sanitize_node_name(f"{name}_{namespace}")
 
         file = self.filepath_from_context(context).replace("\\", "/")
 
@@ -54,6 +59,8 @@ class UsdCameraLoader(plugin.NukeLoader):
             camera_node.forceValidate()
             camera_node["frame_rate"].setValue(float(fps))
 
+        self.set_usd_camera_prim_path(camera_node)
+
         container = containerise(
             node=camera_node,
             name=name,
@@ -61,7 +68,7 @@ class UsdCameraLoader(plugin.NukeLoader):
             context=context,
             loader=self.__class__.__name__,
         )
-        self.update_node_color(camera_node)  # after containerise
+        self.update_node_color(camera_node)
         return container
 
     @undo_chunk("Update USD Camera")
@@ -84,9 +91,10 @@ class UsdCameraLoader(plugin.NukeLoader):
         )
 
         container = update_container(camera_node, {
-            "representation": context["representation"]["id"]
+            "representation": context["representation"]["id"],
+            "project_name": context["project"]["name"],
         })
-        self.update_node_color(camera_node)  # after update_container
+        self.update_node_color(camera_node)
         return container
 
     def switch(self, container, context):

@@ -11,6 +11,11 @@ from .common import (
     validate_json_dict,
 )
 
+#: Characters that would break `str.format` field names, so metadata keys
+#: containing them cannot be used in burnin or slate templates. Mirrors the
+#: runtime check in the `CollectBurninMetadata` publish plugin.
+_INVALID_METADATA_KEY_CHARS = frozenset("{}:[].!")
+
 
 def nuke_render_publish_types_enum():
     """Return all nuke render families available in creators."""
@@ -51,6 +56,7 @@ def _handle_missing_frames_enum():
 
 class NodeModel(BaseSettingsModel):
     name: str = SettingsField(
+        "",
         title="Node name"
     )
     nodeclass: str = SettingsField(
@@ -81,14 +87,54 @@ class CollectSyncWorkfileVersionModel(BaseSettingsModel):
     )
 
 
+class CollectBurninMetadataModel(BaseSettingsModel):
+    """Expose Nuke metadata stream values as burnin keys.
+
+    Values are read from the metadata entering the instance's Write node
+    (e.g. added by an upstream ModifyMetaData node). Use a key in burnin
+    templates as `{camera/focal}`. Keys whose values differ per frame are
+    exposed as a list with one value per frame (animated burnin), constant
+    values are exposed as a single value.
+    """
+    enabled: bool = SettingsField(True, title="Enabled")
+    optional: bool = SettingsField(False, title="Optional")
+    active: bool = SettingsField(False, title="Active")
+    metadata_keys: list[str] = SettingsField(
+        default_factory=list,
+        title="Metadata keys",
+        description=(
+            "Exact metadata keys (e.g. 'camera/focal') or prefixes ending "
+            "with '/' (e.g. 'camera/' collects all 'camera/*' keys). Keys "
+            "cannot contain any of: { } : [ ] . !"
+        ),
+    )
+
+    @validator("metadata_keys")
+    def validate_metadata_keys(cls, value):
+        keys = []
+        for key in value:
+            key = key.strip()
+            if not key:
+                raise ValueError("Metadata key must not be empty.")
+            invalid_chars = _INVALID_METADATA_KEY_CHARS.intersection(key)
+            if invalid_chars:
+                raise ValueError(
+                    f"Metadata key '{key}' contains one of the invalid "
+                    f"characters: {''.join(sorted(invalid_chars))}"
+                )
+            if key not in keys:
+                keys.append(key)
+        return keys
+
+
 class OptionalPluginModel(BaseSettingsModel):
     enabled: bool = SettingsField(True)
-    optional: bool = SettingsField(title="Optional")
-    active: bool = SettingsField(title="Active")
+    optional: bool = SettingsField(False, title="Optional")
+    active: bool = SettingsField(False, title="Active")
 
 
 class ValidateKnobsModel(BaseSettingsModel):
-    enabled: bool = SettingsField(title="Enabled")
+    enabled: bool = SettingsField(False, title="Enabled")
     knobs: str = SettingsField(
         "{}",
         title="Knobs",
@@ -107,7 +153,7 @@ class ExtractReviewDataModel(BaseSettingsModel):
     Intermediates with baking streams but are already writing ready for
     review images that don't need custom baking.
     """
-    enabled: bool = SettingsField(title="Enabled")
+    enabled: bool = SettingsField(False, title="Enabled")
 
 
 class BakingStreamFilterModel(BaseSettingsModel):
@@ -126,7 +172,7 @@ class BakingStreamFilterModel(BaseSettingsModel):
 
 
 class ReformatNodesRepositionNodes(BaseSettingsModel):
-    node_class: str = SettingsField(title="Node class")
+    node_class: str = SettingsField("", title="Node class")
     knobs: list[KnobModel] = SettingsField(
         default_factory=list,
         title="Node knobs")
@@ -150,7 +196,7 @@ class WriteKnobsModel(BaseSettingsModel):
     file_type: str = SettingsField(default="mov", title="File type")
     custom: list[KnobModel] = SettingsField(
         title="Additional Knobs",
-        default=[
+        default_factory=lambda: [
             KnobModel(
                 type="text",
                 name="mov64_codec",
@@ -166,7 +212,7 @@ class WriteKnobsModel(BaseSettingsModel):
 
 
 class IntermediateOutputModel(BaseSettingsModel):
-    name: str = SettingsField(title="Output name")
+    name: str = SettingsField("", title="Output name")
     publish: bool = SettingsField(
         False,
         title="Publish"
@@ -219,8 +265,8 @@ class IntermediateOutputModel(BaseSettingsModel):
 
 
 class ExtractReviewIntermediatesModel(BaseSettingsModel):
-    enabled: bool = SettingsField(title="Enabled")
-    viewer_lut_raw: bool = SettingsField(title="Viewer lut raw")
+    enabled: bool = SettingsField(False, title="Enabled")
+    viewer_lut_raw: bool = SettingsField(False, title="Viewer lut raw")
     outputs: list[IntermediateOutputModel] = SettingsField(
         default_factory=list,
         title="Baking streams"
@@ -228,22 +274,23 @@ class ExtractReviewIntermediatesModel(BaseSettingsModel):
 
 
 class FSubmissionNoteModel(BaseSettingsModel):
-    enabled: bool = SettingsField(title="enabled")
-    template: str = SettingsField(title="Template")
+    enabled: bool = SettingsField(False, title="enabled")
+    template: str = SettingsField("", title="Template")
 
 
 class FSubmistingForModel(BaseSettingsModel):
-    enabled: bool = SettingsField(title="enabled")
-    template: str = SettingsField(title="Template")
+    enabled: bool = SettingsField(False, title="enabled")
+    template: str = SettingsField("", title="Template")
 
 
 class FVFXScopeOfWorkModel(BaseSettingsModel):
-    enabled: bool = SettingsField(title="enabled")
-    template: str = SettingsField(title="Template")
+    enabled: bool = SettingsField(False, title="enabled")
+    template: str = SettingsField("", title="Template")
 
 
 class ExtractCameraFormatModel(BaseSettingsModel):
     export_camera_format: str = SettingsField(
+        "abc",
         enum_resolver=nuke_export_formats_enum,
         conditional_enum=True,
         title="Camera export format",
@@ -267,7 +314,7 @@ class ExctractSlateFrameParamModel(BaseSettingsModel):
 
 
 class ExtractSlateFrameModel(BaseSettingsModel):
-    viewer_lut_raw: bool = SettingsField(title="Viewer lut raw")
+    viewer_lut_raw: bool = SettingsField(False, title="Viewer lut raw")
     key_value_mapping: ExctractSlateFrameParamModel = SettingsField(
         title="Key value mapping",
         default_factory=ExctractSlateFrameParamModel
@@ -281,6 +328,10 @@ class PublishPluginsModel(BaseSettingsModel):
             default_factory=CollectSyncWorkfileVersionModel,
             section="Collectors",
         )
+    )
+    CollectBurninMetadata: CollectBurninMetadataModel = SettingsField(
+        title="Collect Burnin Metadata",
+        default_factory=CollectBurninMetadataModel,
     )
     ValidateCorrectAssetContext: OptionalPluginModel = SettingsField(
         title="Validate Correct Folder Name",
@@ -307,6 +358,15 @@ class PublishPluginsModel(BaseSettingsModel):
         title="Validate Rendered Frames",
         default_factory=OptionalPluginModel
     )
+    ValidateFrameRange: OptionalPluginModel = SettingsField(
+        title="Validate Frame Range",
+        default_factory=OptionalPluginModel,
+        description=(
+            "Validate the Write node of render and prerender instances "
+            "renders the frame range including handles of the task (or "
+            "folder) the instance publishes to."
+        )
+    )
     ValidateNukeWriteNode: OptionalPluginModel = SettingsField(
         title="Validate Nuke Write Node",
         default_factory=OptionalPluginModel
@@ -321,7 +381,13 @@ class PublishPluginsModel(BaseSettingsModel):
     )
     ValidateScriptAttributes: OptionalPluginModel = SettingsField(
         title="Validate workfile attributes",
-        default_factory=OptionalPluginModel
+        default_factory=OptionalPluginModel,
+        description=(
+            "Validates the Nuke script's root settings (frame range, "
+            "handles, resolution and fps) match the current task's "
+            "attributes. Runs on every publish, regardless of which "
+            "products are published."
+        )
     )
     ExtractReviewData: ExtractReviewDataModel = SettingsField(
         title="Extract Review Data",
@@ -375,6 +441,14 @@ DEFAULT_PUBLISH_PLUGIN_SETTINGS = {
             "write"
         ]
     },
+    "CollectBurninMetadata": {
+        "enabled": True,
+        "optional": False,
+        "active": True,
+        "metadata_keys": [
+            "camera/"
+        ]
+    },
     "ValidateCorrectAssetContext": {
         "enabled": True,
         "optional": True,
@@ -408,6 +482,11 @@ DEFAULT_PUBLISH_PLUGIN_SETTINGS = {
     "ValidateRenderedFrames": {
         "enabled": True,
         "optional": False,  # match how it was before it was made optional
+        "active": True
+    },
+    "ValidateFrameRange": {
+        "enabled": True,
+        "optional": True,
         "active": True
     },
     "ValidateNukeWriteNode": {

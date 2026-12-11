@@ -1,11 +1,16 @@
 import nuke
+
+from ayon_nuke.api.lib import (
+    color_to_int,
+    maintained_selection,
+    sanitize_node_name,
+)
 from ayon_nuke.api import (
     containerise,
     plugin,
     update_container,
 )
 from ayon_nuke.api.command import undo_chunk
-from ayon_nuke.api.lib import color_to_int, maintained_selection
 
 
 class GeoImportLoader(plugin.NukeLoader):
@@ -22,8 +27,7 @@ class GeoImportLoader(plugin.NukeLoader):
     label = "Load GeoImport"
     icon = "cube"
     color = "orange"
-
-    node_color_latest   = color_to_int(78, 205, 145)   # 0x4ecd91ff
+    node_color_latest = color_to_int(78, 205, 145)  # 0x4ecd91ff
     node_color_outdated = color_to_int(216, 132, 103)  # 0xd88467ff
 
     node_class = "GeoImport"
@@ -32,7 +36,7 @@ class GeoImportLoader(plugin.NukeLoader):
     @undo_chunk("Load GeoImport")
     def load(self, context, name, namespace, data):
         namespace = namespace or context["folder"]["name"]
-        object_name = "{}_{}".format(name, namespace)
+        object_name = sanitize_node_name(f"{name}_{namespace}")
 
         filepath = self.filepath_from_context(context).replace("\\", "/")
 
@@ -52,7 +56,7 @@ class GeoImportLoader(plugin.NukeLoader):
             context=context,
             loader=self.__class__.__name__,
         )
-        self.update_node_color(node)  # after containerise
+        self.update_node_color(node)
         return container
 
     @undo_chunk("Update GeoImport")
@@ -66,9 +70,10 @@ class GeoImportLoader(plugin.NukeLoader):
             node,
             {
                 "representation": context["representation"]["id"],
+                "project_name": context["project"]["name"],
             },
         )
-        self.update_node_color(node)  # after update_container
+        self.update_node_color(node)
         return container
 
     def switch(self, container, context):

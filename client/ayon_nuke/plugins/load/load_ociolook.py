@@ -1,15 +1,18 @@
-import json
 import os
+import json
 
 import nuke
-from ayon_core.pipeline import get_representation_path
+
+from ayon_core.pipeline import (
+    get_representation_path,
+)
 from ayon_nuke.api import (
     containerise,
     plugin,
     update_container,
 )
 from ayon_nuke.api.command import undo_chunk
-from ayon_nuke.api.lib import color_to_int
+from ayon_nuke.api.lib import color_to_int, sanitize_node_name
 
 
 class LoadOcioLookNodes(plugin.NukeLoader):
@@ -28,7 +31,8 @@ class LoadOcioLookNodes(plugin.NukeLoader):
     color = "white"
     ignore_attr = ["useLifetime"]
 
-    node_color_latest   = color_to_int(78, 205, 145)   # 0x4ecd91ff
+    # plugin attributes
+    node_color_latest = color_to_int(78, 205, 145)  # 0x4ecd91ff
     node_color_outdated = color_to_int(216, 132, 103)  # 0xd88467ff
 
     # json file variables
@@ -58,7 +62,7 @@ class LoadOcioLookNodes(plugin.NukeLoader):
         group_node = self._create_group_node(
             filepath, json_f["data"])
         # renaming group node
-        group_node.setName(f"{name}_{namespace}")
+        group_node.setName(sanitize_node_name(f"{name}_{namespace}"))
 
         self.log.info(
             "Loaded lut setup: `{}`".format(group_node["name"].value()))
@@ -70,7 +74,7 @@ class LoadOcioLookNodes(plugin.NukeLoader):
             context=context,
             loader=self.__class__.__name__
         )
-        self.update_node_color(group_node)  # after containerise
+        self.update_node_color(group_node)
         return container
 
     def _create_group_node(
@@ -234,8 +238,11 @@ class LoadOcioLookNodes(plugin.NukeLoader):
             group_node["name"].value()))
 
         container = update_container(
-            group_node, {"representation": repre_entity["id"]})
-        self.update_node_color(group_node)  # after update_container
+            group_node, {
+                "representation": repre_entity["id"],
+                "project_name": context["project"]["name"]
+            })
+        self.update_node_color(group_node)
         return container
 
     def _load_json_data(self, filepath):

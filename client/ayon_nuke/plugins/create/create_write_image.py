@@ -1,6 +1,7 @@
 import nuke
 
 from ayon_core.lib import (
+    MaterialSymbolsIcon,
     NumberDef,
     UISeparatorDef,
 )
@@ -15,7 +16,7 @@ class CreateWriteImage(napi.NukeWriteCreator):
     label = "Image (write)"
     product_base_type = "image"
     product_type = product_base_type
-    icon = "sign-out"
+    icon = MaterialSymbolsIcon("imagesmode")
 
     instance_attributes = [
         "use_range_limit"
@@ -77,6 +78,7 @@ class CreateWriteImage(napi.NukeWriteCreator):
             input=selected_node,
             prenodes=self.prenodes,
             linked_knobs=self.get_linked_knobs(),
+            project_settings=self.project_settings,
             **{
                 "frame": nuke.frame()
             }
@@ -95,12 +97,8 @@ class CreateWriteImage(napi.NukeWriteCreator):
         active_frame = (
             instance_data["creator_attributes"].get("active_frame"))
 
-        write_node.begin()
-        for n in nuke.allNodes():
-            # get write node
-            if n.Class() in "Write":
-                w_node = n
-        write_node.end()
+        # get write node
+        w_node = nuke.allNodes(filter="Write", group=write_node)[-1]
 
         w_node["use_limit"].setValue(True)
         w_node["first"].setValue(active_frame or nuke.frame())

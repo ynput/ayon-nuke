@@ -3,14 +3,19 @@ import nuke
 import re
 import os
 import copy
+import inspect
 import pathlib
 import random
 import string
 from collections import defaultdict
+from typing import Iterable, Optional, Union
 
 import ayon_api
+import pyblish.api
+
 from ayon_core.settings import get_current_project_settings
 from ayon_core.lib import (
+    MaterialSymbolsIcon,
     BoolDef,
     EnumDef
 )
@@ -32,6 +37,7 @@ from ayon_core.pipeline.colorspace import (
 from ayon_core.lib.transcoding import (
     VIDEO_EXTENSIONS
 )
+
 from .lib import (
     INSTANCE_DATA_KNOB,
     Knobby,
@@ -43,18 +49,21 @@ from .lib import (
     set_node_knobs_from_settings,
     set_node_data,
     get_node_data,
-    get_view_process_node,
+    duplicate_viewer_input_process_node,
     get_filenames_without_hash,
     get_work_default_directory,
+    get_render_path_template,
     link_knobs,
     get_version_from_path,
+    is_write_version_synced,
     convert_knob_value_to_correct_type,
+    sanitize_node_name,
 )
 from .pipeline import (
     list_instances,
-    parse_container,
     remove_instance,
     containerise,
+    parse_container,
     update_container,
 )
 from .command import undo_chunk
@@ -111,9 +120,6 @@ class NukeCreator(Creator):
         """
 
         for node in nuke.allNodes(recurseGroups=True):
-            # make sure testing node is having instance knob
-            if INSTANCE_DATA_KNOB not in node.knobs().keys():
-                continue
             node_data = get_node_data(node, INSTANCE_DATA_KNOB)
 
             if not node_data:
@@ -179,13 +185,14 @@ class NukeCreator(Creator):
     def _get_current_selected_nodes(
         self,
         pre_create_data,
-        class_name: str = None,
+        class_name: Optional[Union[str, Iterable[str]]] = None,
     ):
         """Get current node selection.
 
         Arguments:
             pre_create_data (dict): The creator initial data.
-            class_name (Optional[str]): Filter on a class name.
+            class_name (Optional[Union[str, Iterable[str]]]): Filter on
+                one or more class names.
 
         Returns:
             list[nuke.Node]: node selection.
@@ -195,19 +202,26 @@ class NukeCreator(Creator):
 
         if use_selection:
             selected_nodes = nuke.selectedNodes()
+            if not selected_nodes:
+                return []
         else:
             selected_nodes = nuke.allNodes()
 
         if class_name:
+            class_names = (
+                (class_name,)
+                if isinstance(class_name, str)
+                else tuple(class_name)
+            )
             # Allow class name implicit last versions of class names like
             # `Camera` to match any of its explicit versions, e.g.
             # `Camera3` or `Camera4`.
-            if not class_name[-1].isdigit():
-                # Match name with any digit
-                pattern = rf"^{class_name}\d*$"
-            else:
-                pattern = class_name
-            regex = re.compile(pattern)
+            patterns = [
+                rf"{re.escape(name)}\d*" if not name[-1].isdigit()
+                else re.escape(name)
+                for name in class_names
+            ]
+            regex = re.compile(rf"^(?:{'|'.join(patterns)})$")
             selected_nodes = [
                 node
                 for node in selected_nodes
@@ -234,7 +248,7 @@ class NukeCreator(Creator):
 
         try:
             instance_node = self.create_instance_node(
-                product_name,
+                sanitize_node_name(product_name),
                 node_type=instance_data.pop("node_type", None),
                 node_selection=node_selection,
             )
@@ -261,16 +275,18 @@ class NukeCreator(Creator):
 
     def collect_instances(self):
         cached_instances = _collect_and_cache_nodes(self)
-        attr_def_keys = {
-            attr_def.key
-            for attr_def in self.get_instance_attr_defs()
-        }
-        attr_def_keys.discard(None)
 
         for (node, data) in cached_instances[self.identifier]:
             created_instance = CreatedInstance.from_existing(
                 data, self
             )
+            attr_def_keys = {
+                attr_def.key
+                for attr_def in self.get_attr_defs_for_instance(
+                    created_instance
+                )
+            }
+            attr_def_keys.discard(None)
 
             self.apply_staging_dir(created_instance)
             created_instance.transient_data["node"] = node
@@ -296,7 +312,7 @@ class NukeCreator(Creator):
             # update instance node name if product name changed
             if "productName" in changes.changed_keys:
                 instance_node.setName(
-                    changes["productName"].new_value
+                    sanitize_node_name(changes["productName"].new_value)
                 )
 
             set_node_data(
@@ -332,13 +348,17 @@ class NukeWriteCreator(NukeCreator):
     label = "Create Write"
     product_type = "write"
     product_base_type = "write"
-    icon = "sign-out"
+    icon = MaterialSymbolsIcon("photo_library")
+    node_class = "Write"
 
     # default to be applied if settings is missing
     temp_rendering_path_template = (
         "{work}/renders/nuke/{product[name]}/{product[name]}.{frame}.{ext}")
 
     render_target = "local"  # default to be applied if settings is missing
+
+    # conditional reviewable
+    conditional_reviewable = {}
 
     def get_linked_knobs(self):
         linked_knobs = []
@@ -397,10 +417,7 @@ class NukeWriteCreator(NukeCreator):
             class_name=class_name,
         )
 
-        if not selected_nodes:
-            raise NukeCreatorError("No active selection")
-
-        elif len(selected_nodes) > 1:
+        if len(selected_nodes) > 1:
             raise NukeCreatorError("Select only one node")
 
         return selected_nodes
@@ -429,12 +446,15 @@ class NukeWriteCreator(NukeCreator):
         # Update values with new formatted path
         instance_node = created_inst.transient_data["node"]
         formatting_data = copy.deepcopy(data)
-        write_node = nuke.allNodes(group=instance_node, filter="Write")[0]
+        write_node = nuke.allNodes(
+            group=instance_node, filter=self.node_class
+        )[0]
         _, ext = os.path.splitext(write_node["file"].value())
         formatting_data.update({"ext": ext[1:]})
 
         # Retieve render template and staging directory.
-        fpath_template = self.temp_rendering_path_template
+        fpath_template = get_render_path_template(
+            self.temp_rendering_path_template, ext)
         formatting_data["work"] = get_work_default_directory(formatting_data)
         fpath = StringTemplate(fpath_template).format_strict(formatting_data)
 
@@ -452,7 +472,10 @@ class NukeWriteCreator(NukeCreator):
 
         return attrs_defs
 
-    def get_instance_attr_defs(self):
+    def get_attr_defs_for_instance(self, instance):
+        if instance.get("creator_identifier") != self.identifier:
+            return []
+
         attr_defs = [self._get_render_target_enum()]
 
         # add reviewable attribute
@@ -462,6 +485,21 @@ class NukeWriteCreator(NukeCreator):
                     "review",
                     default=True,
                     label="Review"
+                )
+            )
+        if "conditional_reviewable" in self.instance_attributes:
+            is_review_enabled = self._is_review_enabled(instance)
+            tooltip = (
+                "Review is always enabled for this task type"
+                " (set by studio settings)."
+            )
+            attr_defs.append(
+                BoolDef(
+                    "review",
+                    default=is_review_enabled,
+                    label="Review",
+                    tooltip=tooltip if is_review_enabled else "",
+                    visible=is_review_enabled,
                 )
             )
         if "slate_gen" in self.instance_attributes:
@@ -474,6 +512,24 @@ class NukeWriteCreator(NukeCreator):
             )
 
         return attr_defs
+
+    def _is_review_enabled(self, instance)-> bool:
+        """Return whether the Review toggle is enabled for the
+        current task type.
+
+        The Review toggle is enabled when the current task type is included in
+        ``conditional_reviewable``.
+        """
+        reviewable_task_types = self.conditional_reviewable.get("task_types")
+        if not reviewable_task_types:
+            return True
+        folder_path = instance.get("folderPath")
+        task_name = instance.get("task")
+        task_entity = self.create_context.get_task_entity(
+            folder_path, task_name
+        )
+        task_type = task_entity.get("taskType")
+        return bool(task_type in reviewable_task_types)
 
     def _get_render_target_enum(self):
         rendering_targets = {
@@ -548,7 +604,10 @@ class NukeWriteCreator(NukeCreator):
             )
 
             exposed_write_knobs(
-                self.project_settings, self.__class__.__name__, instance_node
+                self.project_settings,
+                self.__class__.__name__,
+                instance_node,
+                self.node_class,
             )
 
             return instance
@@ -572,6 +631,12 @@ class NukeWriteCreator(NukeCreator):
         # individual attributes
         self.instance_attributes = plugin_settings.get(
             "instance_attributes") or self.instance_attributes
+        # conditional reviewable
+        self.conditional_reviewable = plugin_settings.get(
+            "conditional_reviewable") or self.conditional_reviewable
+        self.conditional_reviewable = plugin_settings.get(
+            "conditional_reviewable", []
+        )
         self.prenodes = plugin_settings["prenodes"]
         self.default_variants = plugin_settings.get(
             "default_variants") or self.default_variants
@@ -599,6 +664,10 @@ def get_instance_group_node_children(instance):
 
 
 def get_colorspace_from_node(node):
+    # DeepWrite nodes do not have a colorspace, so return None.
+    if node.Class() == "DeepWrite":
+        return None
+
     # Add version data to instance
     colorspace = node["colorspace"].value()
 
@@ -630,29 +699,54 @@ def get_publish_config():
     return settings["nuke"].get("publish", {})
 
 
+def get_creator_class_name(instance: pyblish.api.Instance) -> str:
+    """Return creator class name from publish instance.
+
+    Often used as lookup in settings for creator-specific overrides.
+
+    Args:
+        instance (pyblish.api.Instance): Instance to process.
+
+    Returns:
+        str: The creator class name.
+
+    """
+    creator_identifier = instance.data["creator_identifier"]
+    creator = instance.context.data["create_context"].creators.get(
+        creator_identifier
+    )
+    return creator.__class__.__name__
+
+
 class NukeLoader(LoaderPlugin):
     container_id_knob = "containerId"
     container_id = None
 
-    node_color_invalid    = color_to_int(255, 0, 0)    # 0xff0000ff
-    node_color_not_found  = color_to_int(255, 255, 0)  # 0xffff00ff
-    node_color_latest     = color_to_int(78, 205, 37)  # 0x4ecd25ff
-    node_color_outdated   = color_to_int(216, 79, 32)  # 0xd84f20ff
+    node_color_invalid = color_to_int(255, 0, 0)  # 0xff0000ff
+    node_color_not_found = color_to_int(255, 255, 0)  # 0xffff00ff
+    node_color_latest = color_to_int(78, 205, 37)  # 0x4ecd25ff
+    node_color_outdated = color_to_int(216, 79, 32)  # 0xd84f20ff
 
     def reset_container_id(self):
         self.container_id = "".join(random.choice(
             string.ascii_uppercase + string.digits) for _ in range(10))
 
     def get_container_id(self, node):
-        id_knob = node.knobs().get(self.container_id_knob)
+        id_knob = node.knob(self.container_id_knob)
         return id_knob.value() if id_knob else None
 
     def get_members(self, source):
-        """Return nodes that has same "containerId" as `source`"""
+        """Return nodes that has same "containerId" as `source`
+
+        A node that is a container itself is not a member. A copy of the
+        source node has the same "containerId" as the source node, but it
+        is managed as its own container.
+        """
         source_id = self.get_container_id(source)
         return [node for node in nuke.allNodes(recurseGroups=True)
                 if self.get_container_id(node) == source_id
-                and node is not source] if source_id else []
+                and node is not source
+                and not parse_container(node)] if source_id else []
 
     def set_as_member(self, node):
         source_id = self.get_container_id(node)
@@ -746,11 +840,44 @@ class NukeGroupLoader(LoaderPlugin):
     ignore_attr = ["useLifetime"]
     node_color = "0x3469ffff"
 
-    def on_load(self, group_node: nuke.Node, namespace: str, context: dict):
+    def on_load(
+        self,
+        group_node: nuke.Node,
+        namespace: str,
+        context: dict,
+        options: Optional[dict] = None
+    ):
         """Logic to be implemented on subclass to describe what to do on load.
+
+        Subclasses written before `options` existed, with only
+        `(group_node, namespace, context)`, are still supported: they are
+        called without it.
         """
         # Override to do anything
         pass
+
+    def _call_on_load(self, group_node, namespace, context, options):
+        """Call `on_load`, with `options` only if the subclass takes them."""
+        if self._on_load_takes_options():
+            self.on_load(group_node, namespace, context, options)
+        else:
+            self.on_load(group_node, namespace, context)
+
+    def _on_load_takes_options(self) -> bool:
+        try:
+            parameters = inspect.signature(self.on_load).parameters.values()
+        except (TypeError, ValueError):
+            return False
+        positional = 0
+        for parameter in parameters:
+            if parameter.kind is parameter.VAR_POSITIONAL:
+                return True
+            if parameter.kind in (
+                parameter.POSITIONAL_ONLY, parameter.POSITIONAL_OR_KEYWORD
+            ):
+                positional += 1
+        # group_node, namespace, context, options
+        return positional >= 4
 
     def on_update(
         self,
@@ -800,10 +927,10 @@ class NukeGroupLoader(LoaderPlugin):
         """
 
         namespace = namespace or context["folder"]["name"]
-        object_name = "{}_{}".format(name, namespace)
+        object_name = sanitize_node_name(f"{name}_{namespace}")
 
         group_node = self._create_group(object_name, context)
-        self.on_load(group_node, namespace, context)
+        self._call_on_load(group_node, namespace, context, options)
         # On load may have deleted the group node. If it did, then we stop here
         if not group_node:
             return
@@ -966,11 +1093,12 @@ class ExporterReview(object):
         self.staging_dir = self.instance.data["stagingDir"]
         self.collection = self.instance.data.get("collection", None)
         self.data = {"representations": []}
-        if self.instance.data.get("stagingDir_is_custom"):
+        if is_write_version_synced(self.instance.data):
             self.staging_dir = self._update_staging_dir(
                 self.instance.context.data["currentFile"],
                 self.staging_dir
             )
+            os.makedirs(self.staging_dir, exist_ok=True)
 
     def get_file_info(self):
         if self.collection:
@@ -1062,7 +1190,8 @@ class ExporterReview(object):
 
     def get_imageio_baking_profile(self):
         from . import lib as opnlib
-        nuke_imageio = opnlib.get_nuke_imageio_settings()
+        project_settings = self.instance.context.data["project_settings"]
+        nuke_imageio = opnlib.get_nuke_imageio_settings(project_settings)
 
         if nuke_imageio["baking_target"]["enabled"]:
             return nuke_imageio["baking_target"]
@@ -1178,7 +1307,7 @@ class ExporterReviewLut(ExporterReview):
         if bake_viewer_process:
             # Node View Process
             if bake_viewer_input_process_node:
-                ipn = get_view_process_node()
+                ipn = duplicate_viewer_input_process_node()
                 if ipn is not None:
                     # connect
                     ipn.setInput(0, self.previous_node)
@@ -1373,7 +1502,7 @@ class ExporterReviewMov(ExporterReview):
         if bake_viewer_process:
             if bake_viewer_input_process_node:
                 # View Process node
-                ipn = get_view_process_node()
+                ipn = duplicate_viewer_input_process_node()
                 if ipn is not None:
                     # connect to ViewProcess node
                     self._connect_to_above_nodes(
@@ -1531,8 +1660,9 @@ class ExporterReviewMov(ExporterReview):
         write_node["file_type"].setValue(str(self.ext))
         write_node["channels"].setValue(str(self.color_channels))
         write_node["raw"].setValue(1)
-        if "mov64_fps" in write_node.knobs():
-            write_node["mov64_fps"].setValue(float(fps))
+        mov64_fps_knob = write_node.knob("mov64_fps")
+        if mov64_fps_knob is not None:
+            mov64_fps_knob.setValue(float(fps))
 
     def _set_custom_knobs(self, write_node, custom_knobs, log) -> None:
         """Set custom knobs on the write node.
@@ -1644,16 +1774,16 @@ def convert_to_valid_instaces():
         # establish families
         families_ak = avalon_knob_data.get("families", [])
 
-        if "suspend_publish" in node.knobs():
+        if node.knob("suspend_publish") is not None:
             creator_attr["suspended_publish"] = (
                 node["suspend_publish"].value())
 
         # get review knob value
-        if "review" in node.knobs():
+        if node.knob("review") is not None:
             creator_attr["review"] = (
                 node["review"].value())
 
-        if "publish" in node.knobs():
+        if node.knob("publish") is not None:
             transfer_data["active"] = (
                 node["publish"].value())
 
@@ -1676,13 +1806,13 @@ def convert_to_valid_instaces():
                     # Farm rendering
                     creator_attr["render_target"] = "farm"
 
-                if "deadlinePriority" in node.knobs():
+                if node.knob("deadlinePriority") is not None:
                     transfer_data["farm_priority"] = (
                         node["deadlinePriority"].value())
-                if "deadlineChunkSize" in node.knobs():
+                if node.knob("deadlineChunkSize") is not None:
                     creator_attr["farm_chunk"] = (
                         node["deadlineChunkSize"].value())
-                if "deadlineConcurrentTasks" in node.knobs():
+                if node.knob("deadlineConcurrentTasks") is not None:
                     creator_attr["farm_concurrency"] = (
                         node["deadlineConcurrentTasks"].value())
 
@@ -1713,11 +1843,11 @@ def _remove_old_knobs(node):
             pass
 
 
-def exposed_write_knobs(settings, plugin_name, instance_node):
+def exposed_write_knobs(settings, plugin_name, instance_node, node_class):
     exposed_knobs = settings["nuke"]["create"][plugin_name].get(
         "exposed_knobs", []
     )
     if exposed_knobs:
         instance_node.addKnob(nuke.Text_Knob('', 'Write Knobs'))
-    write_node = nuke.allNodes(group=instance_node, filter="Write")[0]
+    write_node = nuke.allNodes(group=instance_node, filter=node_class)[0]
     link_knobs(exposed_knobs, write_node, instance_node)

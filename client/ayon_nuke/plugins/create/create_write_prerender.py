@@ -1,5 +1,6 @@
 import nuke
 
+from ayon_core.lib import MaterialSymbolsIcon
 from ayon_nuke import api as napi
 
 
@@ -11,7 +12,8 @@ class CreateWritePrerender(napi.NukeWriteCreator):
     label = "Prerender (write)"
     product_base_type = "prerender"
     product_type = product_base_type
-    icon = "sign-out"
+    icon = MaterialSymbolsIcon("photo_library")
+    node_class = "Write"
 
     instance_attributes = [
         "use_range_limit"
@@ -34,12 +36,12 @@ class CreateWritePrerender(napi.NukeWriteCreator):
         staging_dir=None,
         node_selection=None,
     ):
-        settings = self.project_settings["nuke"]["create"]
-        settings = settings["CreateWritePrerender"]
+        creator = self.__class__.__name__
+        settings = self.project_settings["nuke"]["create"][creator]
 
         # add fpath_template
         write_data = {
-            "creator": self.__class__.__name__,
+            "creator": creator,
             "productName": product_name,
             "fpath_template": self.temp_rendering_path_template,
             "staging_dir": staging_dir,
@@ -66,6 +68,8 @@ class CreateWritePrerender(napi.NukeWriteCreator):
             input=selected_node,
             prenodes=self.prenodes,
             linked_knobs=self.get_linked_knobs(),
+            project_settings=self.project_settings,
+            node_class=self.node_class,
             **{
                 "width": width,
                 "height": height
@@ -82,15 +86,18 @@ class CreateWritePrerender(napi.NukeWriteCreator):
         if "use_range_limit" not in self.instance_attributes:
             return
 
-        write_node.begin()
-        for n in nuke.allNodes():
-            # get write node
-            if n.Class() in "Write":
-                w_node = n
-        write_node.end()
+        # get write node
+        w_node = nuke.allNodes(filter=self.node_class, group=write_node)[-1]
 
         w_node["use_limit"].setValue(True)
         w_node["first"].setValue(nuke.root()["first_frame"].value())
         w_node["last"].setValue(nuke.root()["last_frame"].value())
 
         return write_node
+
+
+class CreateDeepWritePrerender(CreateWritePrerender):
+    identifier = "create_deepwrite_prerender"
+    label = "Prerender (deep write)"
+    node_class = "DeepWrite"
+    default_variants = ["DeepMain"]

@@ -5,7 +5,12 @@ import os
 import contextlib
 import nuke
 import shutil
+
+from ayon_core.lib import Logger
+
 from .constants import ASSIST
+
+log = Logger.get_logger(__name__)
 
 
 @contextlib.contextmanager
@@ -63,7 +68,16 @@ def open_file(filepath):
         if not ASSIST:
             with _no_create_callbacks():
                 nuke.scriptClear()
-            nuke.scriptReadFile(nuke_script)
+            try:
+                nuke.scriptReadFile(nuke_script)
+            except RuntimeError as exc:
+                # Nuke reads the rest of the script and only then raises for
+                # errors in it, e.g. nodes of a plugin that isn't installed.
+                if not os.path.isfile(nuke_script):
+                    raise
+                log.warning(f"Errors while reading script: {exc}")
+                if nuke.GUI:
+                    nuke.message(str(exc))
 
             root = nuke.Root()
             root["name"].setValue(nuke_script)
@@ -110,15 +124,3 @@ def current_file():
         return None
 
     return os.path.normpath(current_file).replace("\\", "/")
-
-
-def work_root(session):
-
-    work_dir = session["AYON_WORKDIR"]
-    scene_dir = session.get("AVALON_SCENEDIR")
-    if scene_dir:
-        path = os.path.join(work_dir, scene_dir)
-    else:
-        path = work_dir
-
-    return os.path.normpath(path).replace("\\", "/")
