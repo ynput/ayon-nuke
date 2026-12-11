@@ -52,9 +52,10 @@ class AlembicCameraLoader(load.LoaderPlugin):
             "frameStart": first,
             "frameEnd": last,
             "version": version_entity["version"],
-            "source": version_attributes["source"],
-            "fps": version_attributes["fps"]
         }
+        for k in ["source", "fps"]:
+            if k in version_attributes:
+                data_imprint[k] = version_attributes[k]
 
         # getting file path
         file = self.filepath_from_context(context).replace("\\", "/")
@@ -127,10 +128,11 @@ class AlembicCameraLoader(load.LoaderPlugin):
             "frameStart": first,
             "frameEnd": last,
             "version": version_entity["version"],
-            "source": version_attributes["source"],
-            "fps": version_attributes["fps"],
             "project_name": context["project"]["name"],
         }
+        for k in ["source", "fps"]:
+            if k in version_attributes:
+                data_imprint[k] = version_attributes[k]
 
         # getting file path
         file = get_representation_path(repre_entity).replace("\\", "/")
