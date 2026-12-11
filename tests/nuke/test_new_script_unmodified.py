@@ -34,7 +34,8 @@ class FakeWorkfileSettings:
         }
     }
 
-    def set_favorites(self):
+    @staticmethod
+    def set_favorites():
         pass
 
     def reset_resolution(self):
@@ -47,6 +48,8 @@ class FakeWorkfileSettings:
 @pytest.fixture(autouse=True)
 def workfile_settings(monkeypatch):
     monkeypatch.setattr(pipeline, "WorkfileSettings", FakeWorkfileSettings)
+    monkeypatch.setattr(pipeline, "_quitting", False)
+    monkeypatch.setattr(pipeline, "_startup_root_handled", False)
 
 
 def test_new_script_is_unmodified_after_setup(monkeypatch):
