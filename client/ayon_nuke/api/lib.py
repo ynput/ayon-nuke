@@ -53,7 +53,9 @@ from ayon_core.pipeline.create import CreateContext
 from ayon_core.pipeline.load import filter_containers
 
 from ayon_core.pipeline.colorspace import (
-    get_current_context_imageio_config_preset
+    get_current_context_imageio_config_preset,
+    get_imageio_file_rules,
+    get_imageio_file_rules_colorspace_from_filepath,
 )
 from ayon_core.resources import get_ayon_icon_filepath
 
@@ -953,6 +955,31 @@ def get_imageio_input_colorspace(
             preset_clrsp = str(regexInput["colorspace"])
 
     return preset_clrsp
+
+
+def get_imageio_file_rules_colorspace(filepath, project_name):
+    """Get colorspace of the file from the imageio file rules.
+
+    The OCIO config of the current context is only resolved when file
+    rules are set, because resolving it queries the server.
+
+    Args:
+        filepath (str): File path to match the file rules against.
+        project_name (str): Project name.
+
+    Returns:
+        Optional[str]: Colorspace of the matching file rule.
+    """
+    file_rules = get_imageio_file_rules(project_name, "nuke")
+    if not file_rules:
+        return None
+    return get_imageio_file_rules_colorspace_from_filepath(
+        filepath,
+        "nuke",
+        project_name,
+        config_data=get_current_context_imageio_config_preset(),
+        file_rules=file_rules,
+    )
 
 
 def get_viewer_input_process_node():
@@ -1940,24 +1967,36 @@ class WorkfileSettings(object):
 
         self._project_name = project_name
         self._folder_path = get_current_folder_path()
-        self._folder_entity = ayon_api.get_folder_by_path(
-            project_name, self._folder_path
-        )
         self._task_name = get_current_task_name()
         self._context_label = "{} > {}".format(self._folder_path,
                                                self._task_name)
-        self._task_entity = ayon_api.get_task_by_name(
-            project_name,
-            self._folder_entity["id"],
-            self._task_name
-        )
         self._root_node = root_node or nuke.root()
-
-        context_data = get_template_data_with_names(
-            project_name, self._folder_path, self._task_name, "nuke"
-        )
-        self.formatting_data = context_data
         self._project_setting = project_settings
+
+    @functools.cached_property
+    def folder_entity(self) -> dict:
+        """Folder entity of the current context, queried on first use."""
+        return ayon_api.get_folder_by_path(
+            self._project_name, self._folder_path
+        )
+
+    @functools.cached_property
+    def task_entity(self) -> dict:
+        """Task entity of the current context, queried on first use."""
+        return ayon_api.get_task_by_name(
+            self._project_name, self.folder_entity["id"], self._task_name
+        )
+
+    @functools.cached_property
+    def formatting_data(self) -> dict:
+        """Template data of the current context, prepared on first use."""
+        return get_template_data(
+            Anatomy.get_project_entity_from_cache(self._project_name),
+            self.folder_entity,
+            self.task_entity,
+            "nuke",
+            settings=self.project_settings,
+        )
 
     @property
     def project_settings(self) -> dict:
@@ -2055,7 +2094,8 @@ class WorkfileSettings(object):
 
         """
         config_data = get_current_context_imageio_config_preset(
-            project_settings=self.project_settings
+            project_settings=self.project_settings,
+            template_data=self.formatting_data,
         )
 
         workfile_settings = imageio_host["workfile"]
@@ -2504,7 +2544,7 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
     def reset_frame_range_handles(self):
         """Set frame range to current folder."""
 
-        if "attrib" not in self._task_entity:
+        if "attrib" not in self.task_entity:
             msg = "Task {} doesn't have set any 'attrib'".format(
                 self._context_label
             )
@@ -2512,7 +2552,7 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
             nuke.message(msg)
             return
 
-        task_attributes = self._task_entity["attrib"]
+        task_attributes = self.task_entity["attrib"]
 
         missing_cols = []
         check_cols = ["fps", "frameStart", "frameEnd",
@@ -2577,7 +2617,7 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
         """Set resolution to project resolution."""
         log.info("Resetting resolution")
         project_name = get_current_project_name()
-        task_attributes = self._task_entity["attrib"]
+        task_attributes = self.task_entity["attrib"]
 
         format_data = {
             "width": task_attributes["resolutionWidth"],
@@ -3197,7 +3237,15 @@ def add_scripts_gizmo():
     project_settings = get_current_project_settings()
     platform_name = platform.system().lower()
 
-    template_data = get_current_context_template_data_and_environ()
+    template_data = None
+
+    def format_template(template: str) -> str:
+        nonlocal template_data
+        if "{" not in template:
+            return template
+        if template_data is None:
+            template_data = get_current_context_template_data_and_environ()
+        return StringTemplate.format_template(template, template_data)
 
     for gizmo_settings in project_settings["nuke"]["gizmo"]:
         # Get the toolbar.
@@ -3205,8 +3253,7 @@ def add_scripts_gizmo():
 
         toolbar_icon_path = gizmo_settings["toolbar_icon_path"][platform_name]
         if toolbar_icon_path:
-            toolbar_icon_path = StringTemplate.format_template(
-                toolbar_icon_path, template_data)
+            toolbar_icon_path = format_template(toolbar_icon_path)
 
         # Create the toolbar
         toolbar_menu = GizmoMenu(
@@ -3225,7 +3272,7 @@ def add_scripts_gizmo():
             for path in gizmos[platform_name]:
                 if not path:
                     continue
-                path = StringTemplate.format_template(path, template_data)
+                path = format_template(path)
                 gizmo_paths_to_add.append(path)
             if gizmo_paths_to_add:
                 toolbar_menu.add_gizmo_path(gizmo_paths_to_add)
@@ -3234,8 +3281,7 @@ def add_scripts_gizmo():
                 for gizmo_item in gizmo["sub_gizmo_list"]:
                     gizmo_item_icon = gizmo_item["icon"]
                     if gizmo_item_icon:
-                        gizmo_item["icon"] = StringTemplate.format_template(
-                            gizmo_item_icon, template_data)
+                        gizmo_item["icon"] = format_template(gizmo_item_icon)
             toolbar_menu.build_from_configuration(gizmos)
 
 
@@ -3257,7 +3303,7 @@ def get_current_context_template_data_and_environ():
     task_name = context["task_name"]
     host_name = get_current_host_name()
 
-    project_entity = ayon_api.get_project(project_name)
+    project_entity = Anatomy.get_project_entity_from_cache(project_name)
     anatomy = Anatomy(project_name, project_entity=project_entity)
     folder_entity = ayon_api.get_folder_by_path(project_name, folder_path)
     task_entity = ayon_api.get_task_by_name(
