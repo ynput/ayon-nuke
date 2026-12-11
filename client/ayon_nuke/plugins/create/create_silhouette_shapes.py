@@ -1,5 +1,4 @@
-import re
-
+from ayon_core.lib import MaterialSymbolsIcon
 from ayon_nuke.api import (
     NukeCreator,
     NukeCreatorError,
@@ -17,7 +16,7 @@ class CreateSilhouetteShapes(NukeCreator):
     label = "Silhouette Shapes"
     product_base_type = "matteshapes"
     product_type = product_base_type
-    icon = "code-fork"
+    icon = MaterialSymbolsIcon("shape_line")
     description = "Create .fxs shapes export for Silhouette"
 
     # plugin attributes
@@ -71,46 +70,3 @@ class CreateSilhouetteShapes(NukeCreator):
             created_node.setName(node_name)
 
             return created_node
-
-    def _get_current_selected_nodes(
-        self,
-        pre_create_data,
-        class_name: str = None,
-    ):
-        """Get current node selection.
-
-        Arguments:
-            pre_create_data (dict): The creator initial data.
-            class_name (Optional[str]): Filter on a class name.
-
-        Returns:
-            list[nuke.Node]: node selection.
-        """
-        class_name = class_name or self.node_class_name
-        use_selection = pre_create_data.get("use_selection")
-
-        if use_selection:
-            selected_nodes = nuke.selectedNodes()
-        else:
-            selected_nodes = nuke.allNodes()
-
-        if class_name:
-            class_names = (
-                (class_name,)
-                if isinstance(class_name, str)
-                else tuple(class_name)
-            )
-            patterns = [
-                rf"{re.escape(name)}\d*" if not name[-1].isdigit()
-                else re.escape(name)
-                for name in class_names
-            ]
-            regex = re.compile(rf"^(?:{'|'.join(patterns)})$")
-            selected_nodes = [
-                node for node in selected_nodes
-                if regex.match(node.Class())
-            ]
-        if class_name and use_selection and not selected_nodes:
-            raise NukeCreatorError(f"Select a {class_name} node.")
-
-        return selected_nodes
