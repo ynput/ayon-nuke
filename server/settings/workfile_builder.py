@@ -61,6 +61,7 @@ class WorkfileBuilderModel(BaseSettingsModel):
     """[deprecated] use Template Workfile Build Settings instead.
     """
     create_first_version: bool = SettingsField(
+        False,
         title="Create first workfile")
     custom_templates: list[CustomTemplateModel] = SettingsField(
         default_factory=list,

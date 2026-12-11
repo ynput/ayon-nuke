@@ -15,6 +15,7 @@ import pyblish.api
 
 from ayon_core.settings import get_current_project_settings
 from ayon_core.lib import (
+    MaterialSymbolsIcon,
     BoolDef,
     EnumDef
 )
@@ -345,7 +346,7 @@ class NukeWriteCreator(NukeCreator):
     label = "Create Write"
     product_type = "write"
     product_base_type = "write"
-    icon = "sign-out"
+    icon = MaterialSymbolsIcon("photo_library")
     node_class = "Write"
 
     # default to be applied if settings is missing
@@ -1053,6 +1054,7 @@ class ExporterReview(object):
                 self.instance.context.data["currentFile"],
                 self.staging_dir
             )
+            os.makedirs(self.staging_dir, exist_ok=True)
 
     def get_file_info(self):
         if self.collection:
