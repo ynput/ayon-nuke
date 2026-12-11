@@ -42,7 +42,6 @@ from .lib import (
     INSTANCE_DATA_KNOB,
     Knobby,
     check_inventory_versions,
-    color_to_int,
     create_backdrop,
     maintained_selection,
     get_avalon_knob_data,
@@ -67,6 +66,7 @@ from .pipeline import (
     update_container,
 )
 from .command import undo_chunk
+from .constants import LOADER_CATEGORY_COLORS
 from .colorspace import (
     get_formatted_display_and_view_as_dict,
     get_formatted_colorspace
@@ -722,10 +722,10 @@ class NukeLoader(LoaderPlugin):
     container_id_knob = "containerId"
     container_id = None
 
-    node_color_invalid = color_to_int(255, 0, 0)  # 0xff0000ff
-    node_color_not_found = color_to_int(255, 255, 0)  # 0xffff00ff
-    node_color_latest = color_to_int(78, 205, 37)  # 0x4ecd25ff
-    node_color_outdated = color_to_int(216, 79, 32)  # 0xd84f20ff
+    node_color_invalid = LOADER_CATEGORY_COLORS["invalid"]
+    node_color_not_found = LOADER_CATEGORY_COLORS["not_found"]
+    node_color_latest = LOADER_CATEGORY_COLORS["latest"]
+    node_color_outdated = LOADER_CATEGORY_COLORS["outdated"]
 
     def reset_container_id(self):
         self.container_id = "".join(random.choice(

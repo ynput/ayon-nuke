@@ -58,7 +58,10 @@ from ayon_core.pipeline.colorspace import (
 from ayon_core.resources import get_ayon_icon_filepath
 
 from .gizmo_menu import GizmoMenu
-from .constants import ASSIST
+from .constants import (
+    ASSIST,
+    LOADER_CATEGORY_COLORS,
+)
 
 from .utils import get_node_outputs
 
@@ -1061,15 +1064,13 @@ def check_inventory_versions(
         loaders_by_name = get_loaders_by_name()
         for category, containers in filtered_containers._asdict().items():
             for container in containers:
-                loader_name = container.get("loader")
-                if not loader_name:
-                    continue
-
-                loader = loaders_by_name.get(loader_name)
-                if not loader:
-                    continue
-
-                if color := loader.get_node_color(category):
+                loader = loaders_by_name.get(container.get("loader"))
+                get_node_color = getattr(loader, "get_node_color", None)
+                if get_node_color is not None:
+                    color = get_node_color(category)
+                else:
+                    color = LOADER_CATEGORY_COLORS.get(category)
+                if color:
                     container["node"]["tile_color"].setValue(color)
     except Exception as error:
         log.warning(error)
