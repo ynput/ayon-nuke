@@ -41,7 +41,6 @@ from ayon_core.lib.transcoding import (
 from .lib import (
     INSTANCE_DATA_KNOB,
     Knobby,
-    check_inventory_versions,
     create_backdrop,
     maintained_selection,
     get_avalon_knob_data,
@@ -815,13 +814,23 @@ class NukeLoader(LoaderPlugin):
         # unknown category
         return None
 
-    def update_node_color(self, node: nuke.Node) -> None:
-        """Update tile_color for the given node.."""
-        container = parse_container(node)
-        if not container:
-            return
+    def update_node_color(self, node: nuke.Node, context: dict) -> None:
+        """Set the node's tile color by whether its version is the latest.
 
-        check_inventory_versions([container])
+        Args:
+            node (nuke.Node): Node to color.
+            context (dict): Representation context the node was loaded with.
+
+        """
+        version_entity = context["version"]
+        # Hero versions count as latest, like in `filter_containers`
+        is_latest = version_entity["version"] < 0 or (
+            ayon_api.version_is_latest(
+                context["project"]["name"], version_entity["id"]
+            )
+        )
+        color = self.get_node_color("latest" if is_latest else "outdated")
+        node["tile_color"].setValue(color)
 
 
 class NukeGroupLoader(LoaderPlugin):

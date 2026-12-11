@@ -90,7 +90,7 @@ class AlembicCameraLoader(plugin.NukeLoader):
             context=context,
             loader=self.__class__.__name__,
             data=data_imprint)
-        self.update_node_color(camera_node)
+        self.update_node_color(camera_node, context)
         return container
 
     @undo_chunk("Update Alembic Camera")
@@ -147,7 +147,7 @@ class AlembicCameraLoader(plugin.NukeLoader):
         )
 
         container = update_container(camera_node, data_imprint)
-        self.update_node_color(camera_node)
+        self.update_node_color(camera_node, context)
         return container
 
     def switch(self, container, context):

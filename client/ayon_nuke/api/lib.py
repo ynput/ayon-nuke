@@ -1016,20 +1016,11 @@ def duplicate_viewer_input_process_node():
 get_view_process_node = duplicate_viewer_input_process_node
 
 
-def check_inventory_versions(
-    containers: list[dict] | None = None,
-    show_popup: bool = False,
-):
+def check_inventory_versions(show_popup=False):
     """Update loaded container nodes' colors based on version state.
 
     This will group containers by their version to outdated, not found,
     invalid or latest and colorize the nodes based on the category.
-
-    Args:
-        containers (list[dict] | None): List of containers to check.
-            If None, all containers will be checked.
-        show_popup (bool): Show a popup when there is outdated content.
-
     """
     if not nuke.GUI:
         return
@@ -1038,9 +1029,8 @@ def check_inventory_versions(
     # iterating all nodes in the script and querying the server.
     try:
         host = registered_host()
+        containers = host.get_containers()
         project_name = get_current_project_name()
-        if containers is None:
-            containers = host.get_containers()
 
         filtered_containers = filter_containers(containers, project_name)
     except Exception as error:

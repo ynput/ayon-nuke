@@ -127,7 +127,7 @@ class LinkAsGroup(plugin.NukeLoader):
             context=context,
             loader=self.__class__.__name__,
             data=data_imprint)
-        self.update_node_color(P)
+        self.update_node_color(P, context)
         return container
 
     def switch(self, container, context):
@@ -171,7 +171,7 @@ class LinkAsGroup(plugin.NukeLoader):
 
         node["file"].setValue(root)
 
-        self.update_node_color(node)
+        self.update_node_color(node, context)
 
         self.log.info(
             "updated to version: {}".format(version_entity["version"])

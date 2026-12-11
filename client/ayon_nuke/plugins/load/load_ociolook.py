@@ -74,7 +74,7 @@ class LoadOcioLookNodes(plugin.NukeLoader):
             context=context,
             loader=self.__class__.__name__
         )
-        self.update_node_color(group_node)
+        self.update_node_color(group_node, context)
         return container
 
     def _create_group_node(
@@ -242,7 +242,7 @@ class LoadOcioLookNodes(plugin.NukeLoader):
                 "representation": repre_entity["id"],
                 "project_name": context["project"]["name"]
             })
-        self.update_node_color(group_node)
+        self.update_node_color(group_node, context)
         return container
 
     def _load_json_data(self, filepath):

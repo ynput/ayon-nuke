@@ -68,7 +68,7 @@ class UsdCameraLoader(plugin.NukeLoader):
             context=context,
             loader=self.__class__.__name__,
         )
-        self.update_node_color(camera_node)
+        self.update_node_color(camera_node, context)
         return container
 
     @undo_chunk("Update USD Camera")
@@ -94,7 +94,7 @@ class UsdCameraLoader(plugin.NukeLoader):
             "representation": context["representation"]["id"],
             "project_name": context["project"]["name"],
         })
-        self.update_node_color(camera_node)
+        self.update_node_color(camera_node, context)
         return container
 
     def switch(self, container, context):

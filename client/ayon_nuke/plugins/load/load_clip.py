@@ -233,7 +233,7 @@ class LoadClip(plugin.NukeLoader):
             context=context,
             loader=self.__class__.__name__,
             data=data_imprint)
-        self.update_node_color(read_node)
+        self.update_node_color(read_node, context)
 
         if add_retime and version_data.get("retime"):
             self._make_retimes(
@@ -374,7 +374,7 @@ class LoadClip(plugin.NukeLoader):
 
         # Update the imprinted representation
         update_container(read_node, updated_dict)
-        self.update_node_color(read_node)
+        self.update_node_color(read_node, context)
         self.log.info(f"updated to version: {version_name}")
 
         if add_retime and version_data.get("retime"):

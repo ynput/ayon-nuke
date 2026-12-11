@@ -56,7 +56,7 @@ class GeoImportLoader(plugin.NukeLoader):
             context=context,
             loader=self.__class__.__name__,
         )
-        self.update_node_color(node)
+        self.update_node_color(node, context)
         return container
 
     @undo_chunk("Update GeoImport")
@@ -73,7 +73,7 @@ class GeoImportLoader(plugin.NukeLoader):
                 "project_name": context["project"]["name"],
             },
         )
-        self.update_node_color(node)
+        self.update_node_color(node, context)
         return container
 
     def switch(self, container, context):

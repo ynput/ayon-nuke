@@ -84,7 +84,7 @@ class AlembicModelLoader(plugin.NukeLoader):
             context=context,
             loader=self.__class__.__name__,
             data=data_imprint)
-        self.update_node_color(model_node)
+        self.update_node_color(model_node, context)
         return container
 
     @undo_chunk("Update Alembic Geo")
@@ -145,7 +145,7 @@ class AlembicModelLoader(plugin.NukeLoader):
         )
 
         container = update_container(model_node, data_imprint)
-        self.update_node_color(model_node)
+        self.update_node_color(model_node, context)
         return container
 
     def _select_all_items(self, node):

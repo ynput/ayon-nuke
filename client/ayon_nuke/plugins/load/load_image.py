@@ -143,7 +143,7 @@ class LoadImage(plugin.NukeLoader):
             loader=self.__class__.__name__,
             data=data_imprint,
         )
-        self.update_node_color(read_node)
+        self.update_node_color(read_node, context)
         return container
 
     def switch(self, container, context):
@@ -211,7 +211,7 @@ class LoadImage(plugin.NukeLoader):
 
         # Update the imprinted representation
         update_container(read_node, updated_dict)
-        self.update_node_color(read_node)
+        self.update_node_color(read_node, context)
         self.log.info("updated to version: {}".format(
             version_entity["version"]
         ))
