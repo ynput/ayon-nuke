@@ -5,21 +5,27 @@ class MenuShortcut(BaseSettingsModel):
     """Nuke general project settings."""
 
     create: str = SettingsField(
+        "",
         title="Create..."
     )
     publish: str = SettingsField(
+        "",
         title="Publish..."
     )
     load: str = SettingsField(
+        "",
         title="Load..."
     )
     manage: str = SettingsField(
+        "",
         title="Manage..."
     )
     build_workfile: str = SettingsField(
+        "",
         title="Build Workfile..."
     )
     version_up_workfile: str = SettingsField(
+        "",
         title="Version Up Workfile"
     )
 

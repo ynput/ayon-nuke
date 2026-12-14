@@ -22,6 +22,7 @@ class TemplatedWorkfileProfileModel(BaseSettingsModel):
     folder_paths: list[str] = SettingsField(
         default_factory=list, title="Folder paths")
     path: str = SettingsField(
+        "",
         title="Path to template"
     )
     keep_placeholder: bool = SettingsField(
@@ -30,7 +31,12 @@ class TemplatedWorkfileProfileModel(BaseSettingsModel):
     )
     execute_on_new_file: bool = SettingsField(
         False,
-        title="Apply to New Scene"
+        title="Apply to New Scene",
+        description=(
+            "File > New Comp. File > Close Comp only with Workfile "
+            "Callbacks > On Script Create > Build Workfile Template on "
+            "Close Comp."
+        ),
     )
     execute_on_app_launch: bool = SettingsField(
         True,

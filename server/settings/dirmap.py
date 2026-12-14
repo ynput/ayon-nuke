@@ -17,7 +17,7 @@ class DirmapSettings(BaseSettingsModel):
     """Nuke directory map source paths to destination paths."""
     _isGroup: bool = True
 
-    enabled: bool = SettingsField(title="enabled")
+    enabled: bool = SettingsField(False, title="enabled")
     paths: DirmapPathsSubmodel = SettingsField(
         default_factory=DirmapPathsSubmodel,
         title="Dirmap Paths"

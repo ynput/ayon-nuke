@@ -1,3 +1,4 @@
+from ayon_core.lib import MaterialSymbolsIcon
 from ayon_nuke.api import (
     NukeCreator,
     NukeCreatorError,
@@ -15,7 +16,7 @@ class CreateSilhouetteShapes(NukeCreator):
     label = "Silhouette Shapes"
     product_base_type = "matteshapes"
     product_type = product_base_type
-    icon = "code-fork"
+    icon = MaterialSymbolsIcon("shape_line")
     description = "Create .fxs shapes export for Silhouette"
 
     # plugin attributes

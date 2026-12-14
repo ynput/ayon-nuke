@@ -73,16 +73,26 @@ class ValidateRenderedFrames(
             "node_name": node.name()
         }
 
+        no_frames_msg = (
+            "no frames were collected, "
+            "you need to render them.\n"
+            "Check properties of write node (group) and"
+            "select 'Local' option in 'Publish' dropdown."
+        )
+        if (
+            instance.data["render_target"] == "frames_farm"
+            and not instance.data.get("expectedFiles")
+        ):
+            self.log.error(no_frames_msg)
+            raise PublishXmlValidationError(
+                self, no_frames_msg, formatting_data=f_data)
+
         for repre in instance.data["representations"]:
 
             if not repre.get("files"):
-                msg = ("no frames were collected, "
-                       "you need to render them.\n"
-                       "Check properties of write node (group) and"
-                       "select 'Local' option in 'Publish' dropdown.")
-                self.log.error(msg)
+                self.log.error(no_frames_msg)
                 raise PublishXmlValidationError(
-                    self, msg, formatting_data=f_data)
+                    self, no_frames_msg, formatting_data=f_data)
 
             if isinstance(repre["files"], str):
                 return
