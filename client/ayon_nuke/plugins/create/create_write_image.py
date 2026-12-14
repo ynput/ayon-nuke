@@ -1,6 +1,7 @@
 import nuke
 
 from ayon_core.lib import (
+    MaterialSymbolsIcon,
     NumberDef,
     UISeparatorDef,
 )
@@ -15,7 +16,7 @@ class CreateWriteImage(napi.NukeWriteCreator):
     label = "Image (write)"
     product_base_type = "image"
     product_type = product_base_type
-    icon = "sign-out"
+    icon = MaterialSymbolsIcon("imagesmode")
 
     instance_attributes = [
         "use_range_limit"

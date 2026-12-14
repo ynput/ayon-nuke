@@ -217,6 +217,59 @@ def clear_rendered_from_node(node: nuke.Node) -> None:
     log.error(f"Unsupported node class: `{node_class}`")
 
 
+def _slate_marker_path(slate_path: str) -> str:
+    directory, filename = os.path.split(slate_path)
+    return os.path.join(directory, f".{filename}.ayon_slate")
+
+
+def _file_signature(path: str) -> str:
+    stat = os.stat(path)
+    return f"{stat.st_mtime_ns}:{stat.st_size}"
+
+
+def mark_extracted_slate_file(slate_path: str) -> str | None:
+    """Mark a slate frame extracted into the render folder.
+
+    The marker keeps the frame's modification time and size, so the frame
+    is a rendered frame again once a render writes over it.
+
+    Returns:
+        str | None: Path to the marker, or None if writing failed.
+    """
+    marker_path = _slate_marker_path(slate_path)
+    try:
+        signature = _file_signature(slate_path)
+        with open(marker_path, "w", encoding="utf-8") as stream:
+            stream.write(signature)
+    except OSError as exc:
+        log.warning(f"Failed to write slate marker `{marker_path}`: {exc}")
+        return None
+    return marker_path
+
+
+def is_extracted_slate_file(
+    path: str, existing_files: set[str] | None = None
+) -> bool:
+    """Return whether the file is a slate frame extracted by a publish.
+
+    Args:
+        path (str): Frame file path.
+        existing_files (set[str] | None): File names in the frame's folder,
+            to skip reading when there is no marker.
+    """
+    marker_path = _slate_marker_path(path)
+    if (
+        existing_files is not None
+        and os.path.basename(marker_path) not in existing_files
+    ):
+        return False
+    try:
+        with open(marker_path, encoding="utf-8") as stream:
+            return stream.read() == _file_signature(path)
+    except OSError:
+        return False
+
+
 @dataclass(frozen=True)
 class FavoriteDef:
     name: str
