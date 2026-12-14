@@ -31,6 +31,21 @@ from ayon_core.pipeline import (
     get_current_task_name,
 )
 from ayon_core.pipeline.workfile import BuildWorkfile
+# TODO: Import directly once 'package.py' requires an ayon-core version
+#   with task in-use notification (ynput/ayon-core#2160). Until then the
+#   addon also works with older ayon-core versions.
+try:
+    from ayon_core.host import ITaskInUseHost
+    from ayon_core.pipeline.workfile.task_usage import (
+        install_task_usage_tracker,
+    )
+    HAS_TASK_IN_USE = True
+except ImportError:
+    class ITaskInUseHost:
+        """Interface is not available in older ayon-core versions."""
+
+    HAS_TASK_IN_USE = False
+
 from ayon_nuke import NUKE_ROOT_DIR
 
 # Function 'get_current_project_settings' was moved in ayon-core 1.5.1
@@ -97,7 +112,7 @@ if os.getenv("PYBLISH_GUI", None):
 
 
 class NukeHost(
-    HostBase, IWorkfileHost, ILoadHost, IPublishHost
+    HostBase, IWorkfileHost, ILoadHost, IPublishHost, ITaskInUseHost
 ):
     name = "nuke"
     about_to_save = False
@@ -150,6 +165,10 @@ class NukeHost(
 
         add_scripts_menu()
         add_scripts_gizmo()
+
+        if HAS_TASK_IN_USE:
+            install_task_usage_tracker(self)
+
         launch_workfiles_app()
 
     def get_context_data(self):
