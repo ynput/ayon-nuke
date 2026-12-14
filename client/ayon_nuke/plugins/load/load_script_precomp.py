@@ -1,19 +1,26 @@
 import nuke
-import ayon_api
 
 from ayon_core.pipeline import (
-    load,
     get_representation_path,
+    AYON_INSTANCE_ID,
+    AVALON_INSTANCE_ID,
 )
-from ayon_nuke.api.lib import get_avalon_knob_data, sanitize_node_name
+from ayon_nuke.api.lib import (
+    color_to_int,
+    get_avalon_knob_data,
+    sanitize_node_name,
+)
 from ayon_nuke.api import (
+    INSTANCE_DATA_KNOB,
     containerise,
+    get_node_data,
+    plugin,
     update_container,
 )
 from ayon_nuke.api.command import undo_chunk
 
 
-class LinkAsGroup(load.LoaderPlugin):
+class LinkAsGroup(plugin.NukeLoader):
     """Copy the published file to be pasted at the desired location"""
 
     product_base_types = {"workfile", "nukenodes"}
@@ -27,6 +34,20 @@ class LinkAsGroup(load.LoaderPlugin):
     order = 0
     icon = "file"
     color = "#cc0000"
+
+    node_color_latest = color_to_int(255, 15, 240)  # 0xff0ff0ff
+
+    @staticmethod
+    def _get_writes():
+        """Return AYON writes (new and legacy), else native writes."""
+        writes = [n.name() for n in nuke.allNodes(filter="Group")
+                  if "write" in get_node_data(n, INSTANCE_DATA_KNOB).get(
+                      "creator_identifier", "")
+                  or get_avalon_knob_data(n, create=False).get("id") in {
+                      AYON_INSTANCE_ID, AVALON_INSTANCE_ID}]
+        if not writes:
+            writes = [n.name() for n in nuke.allNodes(filter="Write")]
+        return writes
 
     @undo_chunk("Load Precomp")
     def load(self, context, name, namespace, data):
@@ -61,7 +82,8 @@ class LinkAsGroup(load.LoaderPlugin):
             "source",
             "fps"
         ]:
-            data_imprint[k] = version_attributes[k]
+            if version_attributes.get(k) is not None:
+                data_imprint[k] = version_attributes[k]
 
         # group context is set to precomp, so back up one level.
         nuke.endGroup()
@@ -77,32 +99,36 @@ class LinkAsGroup(load.LoaderPlugin):
         self.log.info("colorspace: {}\n".format(colorspace))
 
         P.setName(sanitize_node_name(f"{name}_{namespace}"))
-        P["useOutput"].setValue(True)
 
         with P:
-            # iterate through all nodes in group node and find AYON writes
-            writes = [n.name() for n in nuke.allNodes(filter="Group")
-                      if get_avalon_knob_data(n)]
-
+            writes = self._get_writes()
             if writes:
-                # create panel for selecting output
-                panel_choices = " ".join(writes)
-                panel_label = "Select write node for output"
-                p = nuke.Panel("Select Write Node")
-                p.addEnumerationPulldown(
-                    panel_label, panel_choices)
-                p.show()
-                P["output"].setValue(p.value(panel_label))
+                if len(writes) > 1 and nuke.GUI:
+                    # create panel for selecting output from writes
+                    panel_choices = " ".join(writes)
+                    panel_label = "Select write node for output"
+                    p = nuke.Panel("Select Write Node")
+                    p.addEnumerationPulldown(
+                        panel_label,
+                        panel_choices
+                    )
+                    p.show()
+                    output_write = p.value(panel_label)
+                else:
+                    output_write = writes[0]
 
-        P["tile_color"].setValue(0xff0ff0ff)
+                P["output"].setValue(output_write)
+                P["useOutput"].setValue(True)
 
-        return containerise(
-                     node=P,
-                     name=name,
-                     namespace=namespace,
-                     context=context,
-                     loader=self.__class__.__name__,
-                     data=data_imprint)
+        container = containerise(
+            node=P,
+            name=name,
+            namespace=namespace,
+            context=context,
+            loader=self.__class__.__name__,
+            data=data_imprint)
+        self.update_node_color(P, context)
+        return container
 
     def switch(self, container, context):
         self.update(container, context)
@@ -145,15 +171,7 @@ class LinkAsGroup(load.LoaderPlugin):
 
         node["file"].setValue(root)
 
-        last_version_entity = ayon_api.get_last_version_by_product_id(
-            project_name, version_entity["productId"], fields={"id"}
-        )
-        # change color of node
-        if version_entity["id"] == last_version_entity["id"]:
-            color_value = "0xff0ff0ff"
-        else:
-            color_value = "0xd84f20ff"
-        node["tile_color"].setValue(int(color_value, 16))
+        self.update_node_color(node, context)
 
         self.log.info(
             "updated to version: {}".format(version_entity["version"])

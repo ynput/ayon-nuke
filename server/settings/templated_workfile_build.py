@@ -22,6 +22,7 @@ class TemplatedWorkfileProfileModel(BaseSettingsModel):
     folder_paths: list[str] = SettingsField(
         default_factory=list, title="Folder paths")
     path: str = SettingsField(
+        "",
         title="Path to template"
     )
     keep_placeholder: bool = SettingsField(

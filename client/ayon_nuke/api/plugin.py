@@ -15,6 +15,7 @@ import pyblish.api
 
 from ayon_core.settings import get_current_project_settings
 from ayon_core.lib import (
+    MaterialSymbolsIcon,
     BoolDef,
     EnumDef
 )
@@ -52,6 +53,7 @@ from .lib import (
     get_render_path_template,
     link_knobs,
     get_version_from_path,
+    is_write_version_synced,
     convert_knob_value_to_correct_type,
     sanitize_node_name,
 )
@@ -63,6 +65,7 @@ from .pipeline import (
     update_container,
 )
 from .command import undo_chunk
+from .constants import LOADER_CATEGORY_COLORS
 from .colorspace import (
     get_formatted_display_and_view_as_dict,
     get_formatted_colorspace
@@ -344,7 +347,7 @@ class NukeWriteCreator(NukeCreator):
     label = "Create Write"
     product_type = "write"
     product_base_type = "write"
-    icon = "sign-out"
+    icon = MaterialSymbolsIcon("photo_library")
     node_class = "Write"
 
     # default to be applied if settings is missing
@@ -718,6 +721,11 @@ class NukeLoader(LoaderPlugin):
     container_id_knob = "containerId"
     container_id = None
 
+    node_color_invalid = LOADER_CATEGORY_COLORS["invalid"]
+    node_color_not_found = LOADER_CATEGORY_COLORS["not_found"]
+    node_color_latest = LOADER_CATEGORY_COLORS["latest"]
+    node_color_outdated = LOADER_CATEGORY_COLORS["outdated"]
+
     def reset_container_id(self):
         self.container_id = "".join(random.choice(
             string.ascii_uppercase + string.digits) for _ in range(10))
@@ -776,6 +784,53 @@ class NukeLoader(LoaderPlugin):
             nuke.delete(member)
 
         return dependent_nodes
+
+    @classmethod
+    def get_node_color(cls, category: str) -> int | None:
+        """Get node color based on category and container.
+
+        Args:
+            category (str): category of the node, as returned from
+                `ayon_core.filter_containers`
+                Known categories:
+                - latest
+                - outdated
+                - invalid
+                - not_found
+
+        Returns:
+            int | None: color of the node or None if category is not known
+
+        """
+        if category == "invalid":
+            return cls.node_color_invalid
+        if category == "not_found":
+            return cls.node_color_not_found
+        if category == "latest":
+            return cls.node_color_latest
+        if category == "outdated":
+            return cls.node_color_outdated
+
+        # unknown category
+        return None
+
+    def update_node_color(self, node: nuke.Node, context: dict) -> None:
+        """Set the node's tile color by whether its version is the latest.
+
+        Args:
+            node (nuke.Node): Node to color.
+            context (dict): Representation context the node was loaded with.
+
+        """
+        version_entity = context["version"]
+        # Hero versions count as latest, like in `filter_containers`
+        is_latest = version_entity["version"] < 0 or (
+            ayon_api.version_is_latest(
+                context["project"]["name"], version_entity["id"]
+            )
+        )
+        color = self.get_node_color("latest" if is_latest else "outdated")
+        node["tile_color"].setValue(color)
 
 
 class NukeGroupLoader(LoaderPlugin):
@@ -1044,14 +1099,24 @@ class ExporterReview(object):
         self.instance = instance
         self.multiple_presets = multiple_presets
         self.path_in = self.instance.data.get("path", None)
+        if self.path_in:
+            # A Write node can have a `%04d` frame token instead of `####`
+            dirname, basename = os.path.split(self.path_in)
+            basename = re.sub(
+                r"%0?(\d*)d",
+                lambda match: "#" * max(int(match.group(1) or 1), 1),
+                basename,
+            )
+            self.path_in = os.path.join(dirname, basename).replace("\\", "/")
         self.staging_dir = self.instance.data["stagingDir"]
         self.collection = self.instance.data.get("collection", None)
         self.data = {"representations": []}
-        if self.instance.data.get("stagingDir_is_custom"):
+        if is_write_version_synced(self.instance.data):
             self.staging_dir = self._update_staging_dir(
                 self.instance.context.data["currentFile"],
                 self.staging_dir
             )
+            os.makedirs(self.staging_dir, exist_ok=True)
 
     def get_file_info(self):
         if self.collection:

@@ -8,24 +8,30 @@ from ayon_server.settings import (
 
 class SubGizmoItem(BaseSettingsModel):
     title: str = SettingsField(
+        "",
         title="Label"
     )
     sourcetype: str = SettingsField(
+        "",
         title="Type of usage"
     )
     command: str = SettingsField(
+        "",
         title="Python command"
     )
     icon: str = SettingsField(
+        "",
         title="Icon Path"
     )
     shortcut: str = SettingsField(
+        "",
         title="Hotkey"
     )
 
 
 class GizmoDefinitionItem(BaseSettingsModel):
     gizmo_toolbar_path: str = SettingsField(
+        "",
         title="Gizmo Menu Parent",
         description="Leave it empty to use the toolbar menu name as parent."
     )
@@ -50,6 +56,7 @@ class GizmoItem(BaseSettingsModel):
     """Nuke gizmo item"""
 
     toolbar_menu_name: str = SettingsField(
+        "",
         title="Toolbar Menu Name"
     )
     toolbar_icon_path: MultiplatformPathModel = SettingsField(
