@@ -11,6 +11,7 @@ from ayon_nuke.api import (
     duplicate_node,
     duplicate_viewer_input_process_node
 )
+from ayon_nuke.api.utils import mark_extracted_slate_file
 
 
 class ExtractSlateFrame(publish.Extractor):
@@ -314,6 +315,15 @@ class ExtractSlateFrame(publish.Extractor):
         slate_filename = os.path.basename(
             write_node["file"].evaluate(slate_first_frame))
 
+        slate_path = os.path.join(
+            os.path.dirname(instance.data["path"]), slate_filename)
+        if slate_filename != first_filename and os.path.isfile(slate_path):
+            # A later publish of the same folder must not take the slate for
+            # a rendered frame; both files are removed after publishing.
+            marker_path = mark_extracted_slate_file(slate_path)
+            instance.context.data.setdefault("cleanupFullPaths", []).extend(
+                path for path in (slate_path, marker_path) if path)
+
         # Find matching representation based on first filename
         matching_repre = None
         is_sequence = None
@@ -342,8 +352,9 @@ class ExtractSlateFrame(publish.Extractor):
         # Add frame to matching representation files
         if not is_sequence:
             matching_repre["files"] = [first_filename, slate_filename]
-        elif slate_filename not in matching_repre["files"]:
-            matching_repre["files"].insert(0, slate_filename)
+        else:
+            if slate_filename not in matching_repre["files"]:
+                matching_repre["files"].insert(0, slate_filename)
             matching_repre["frameStart"] = (
                 "{{:0>{}}}"
                 .format(len(str(last_frame)))

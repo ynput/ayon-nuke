@@ -1,3 +1,4 @@
+from ayon_core.lib import MaterialSymbolsIcon
 from ayon_nuke.api import (
     INSTANCE_DATA_KNOB,
     NukeCreator,
@@ -19,7 +20,7 @@ class CreateSource(NukeCreator):
     label = "Source (read)"
     product_base_type = "source"
     product_type = product_base_type
-    icon = "film"
+    icon = MaterialSymbolsIcon("camera_roll")
     default_variants = ["Effect", "Backplate", "Fire", "Smoke"]
 
     # plugin attributes
@@ -44,6 +45,8 @@ class CreateSource(NukeCreator):
             pre_create_data,
             class_name=self.node_class_name
         )
+        if pre_create_data.get("use_selection") and not node_selection:
+            raise NukeCreatorError(f"Select a {self.node_class_name} node.")
 
         try:
             for read_node in node_selection:
