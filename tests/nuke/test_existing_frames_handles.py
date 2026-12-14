@@ -293,6 +293,9 @@ def test_frames_farm_uses_collected_range_and_slate_before_first_collected(
         os.path.basename(p) for p in instance.data["expectedFiles"]
     ] == _files(FRAME_START - 1, FRAME_END)
 
+    monkeypatch.setattr(ValidateRenderedFrames, "log", _Log(), raising=False)
+    ValidateRenderedFrames().process(instance)
+
 
 @pytest.mark.parametrize("target", ["local", "farm"])
 def test_non_existing_targets_keep_write_node_range(
@@ -345,17 +348,22 @@ def test_validate_rendered_frames_passes_without_handles_and_catches_gaps(
         ValidateRenderedFrames().process(gapped)
 
 
-def test_missing_render_directory_fails_cleanly_in_validation(
-    handled_shot, tmp_path, monkeypatch
+@pytest.mark.parametrize("render_target", ["frames", "frames_farm"])
+@pytest.mark.parametrize("folder_exists", [False, True])
+def test_nothing_rendered_fails_cleanly_in_validation(
+    handled_shot, tmp_path, monkeypatch, render_target, folder_exists
 ):
-    group, _, _ = _make_render_group(
-        tmp_path / "not_created_yet" / "renderMain.####.exr"
-    )
-    instance = _make_instance(group, render_target="frames")
+    render_dir = tmp_path / "not_rendered_yet"
+    if folder_exists:
+        render_dir.mkdir()
+    group, _, _ = _make_render_group(render_dir / "renderMain.####.exr")
+    instance = _make_instance(group, render_target=render_target)
     _run_collect_writes(monkeypatch, instance)
 
     monkeypatch.setattr(ValidateRenderedFrames, "log", _Log(), raising=False)
-    with pytest.raises(PublishXmlValidationError):
+    with pytest.raises(
+        PublishXmlValidationError, match="no frames were collected"
+    ):
         ValidateRenderedFrames().process(instance)
 
 

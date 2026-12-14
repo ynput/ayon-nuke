@@ -290,13 +290,10 @@ class _ReviewPlugin:
     viewer_lut_raw = True
 
 
-def test_review_mov_is_baked_next_to_the_existing_frames(
-    shot, collect, monkeypatch
-):
-    """Nuke bakes the review from the existing frames, into their folder.
+def _bake_review_mov(instance, monkeypatch):
+    """Bake the review mov as Extract Review Intermediates does locally.
 
-    The baking Write pointed at the workfile version folder before, which
-    does not exist: "Write1: unable to open file".
+    Returns its representation.
     """
     monkeypatch.setattr(
         plugin, "get_colorspace_settings_from_publish_context",
@@ -306,7 +303,6 @@ def test_review_mov_is_baked_next_to_the_existing_frames(
         plugin, "set_colorspace_data_to_representation",
         lambda *args, **kwargs: None,
     )
-    instance = collect(make_instance(shot, "frames"))
     instance.context.data["project_settings"] = {
         "nuke": {"imageio": {
             "baking_target": {"enabled": False},
@@ -330,11 +326,114 @@ def test_review_mov_is_baked_next_to_the_existing_frames(
         reformat_nodes_config={"enabled": False},
         fill_missing_frames="0",  # fails if a frame cannot be read
     )
+    return data["representations"][0]
 
-    repre = data["representations"][0]
+
+def test_review_mov_is_baked_next_to_the_existing_frames(
+    shot, collect, monkeypatch
+):
+    """Nuke bakes the review from the existing frames, into their folder.
+
+    The baking Write pointed at the workfile version folder before, which
+    does not exist: "Write1: unable to open file".
+    """
+    instance = collect(make_instance(shot, "frames"))
+
+    repre = _bake_review_mov(instance, monkeypatch)
+
     assert _norm(repre["stagingDir"]) == _norm(shot.render_dir)
     assert os.path.isfile(os.path.join(shot.render_dir, repre["files"]))
     assert not os.path.exists(shot.synced_dir)
+
+
+def test_review_mov_is_baked_into_its_own_custom_staging_dir(
+    shot, collect, monkeypatch, tmp_path
+):
+    """The review is baked into the custom staging dir at the workfile version.
+
+    The Write node renders outside the custom staging dir, as one made
+    before the staging dir profile was set (#137). The staging dir has the
+    next product version, v004, and the review moves to the workfile
+    version, v011: a folder nothing renders into, so the baking Write
+    failed with "unable to open file".
+    """
+    staging_dir = tmp_path / "staging" / "renderMain" / "v004"
+    staging_dir.mkdir(parents=True)
+    instance = make_instance(shot, "local")
+    instance.data["stagingDir"] = _posix(staging_dir)
+    collect(instance)
+    # Extract Render Local renders into the synced render path.
+    nuke.execute(shot.write, FIRST, LAST)
+
+    repre = _bake_review_mov(instance, monkeypatch)
+
+    baked_dir = staging_dir.parent / "v011"
+    assert _norm(repre["stagingDir"]) == _norm(baked_dir)
+    assert os.path.isfile(os.path.join(baked_dir, repre["files"]))
+
+
+def _outside_staging_dir(shot, tmp_path):
+    """A custom staging dir (v004) that the Write node does not render into."""
+    staging_dir = tmp_path / "staging" / "renderMain" / "v004"
+    staging_dir.mkdir(parents=True)
+    return staging_dir
+
+
+@pytest.mark.parametrize("render_target", RENDERED_HERE)
+def test_review_staging_dir_is_made_when_the_write_renders_elsewhere(
+    shot, collect, tmp_path, render_target
+):
+    """The workfile version folder of the review exists, local and farm.
+
+    Nothing else makes it when the Write renders outside the staging dir.
+    """
+    staging_dir = _outside_staging_dir(shot, tmp_path)
+    instance = make_instance(shot, render_target)
+    instance.data["stagingDir"] = _posix(staging_dir)
+    collect(instance)
+    baked_dir = staging_dir.parent / "v011"
+    assert not baked_dir.exists()
+    klass = types.SimpleNamespace(log=logging.getLogger(__name__))
+
+    exporter = plugin.ExporterReview(klass, instance)
+
+    assert _norm(exporter.staging_dir) == _norm(baked_dir)
+    assert baked_dir.is_dir()
+    # The staging dir of the collected instance is left alone.
+    assert _norm(instance.data["stagingDir"]) == _norm(staging_dir)
+
+
+def test_review_staging_dir_may_exist_already(shot, collect, tmp_path):
+    """A second publish, or a folder the render made, is not an error."""
+    staging_dir = _outside_staging_dir(shot, tmp_path)
+    baked_dir = staging_dir.parent / "v011"
+    baked_dir.mkdir()
+    (baked_dir / "kept.txt").write_text("kept")
+    instance = make_instance(shot, "local")
+    instance.data["stagingDir"] = _posix(staging_dir)
+    collect(instance)
+    klass = types.SimpleNamespace(log=logging.getLogger(__name__))
+
+    plugin.ExporterReview(klass, instance)
+    plugin.ExporterReview(klass, instance)
+
+    assert (baked_dir / "kept.txt").read_text() == "kept"
+
+
+def test_review_staging_dir_is_not_moved_without_version_sync(
+    shot, collect, tmp_path
+):
+    """Without a custom staging dir nothing moves and no folder is made."""
+    staging_dir = _outside_staging_dir(shot, tmp_path)
+    instance = make_instance(shot, "local", custom=False)
+    instance.data["stagingDir"] = _posix(staging_dir)
+    collect(instance)
+    klass = types.SimpleNamespace(log=logging.getLogger(__name__))
+
+    exporter = plugin.ExporterReview(klass, instance)
+
+    assert _norm(exporter.staging_dir) == _norm(staging_dir)
+    assert not (staging_dir.parent / "v011").exists()
 
 
 def test_slate_is_extracted_next_to_the_existing_frames(
