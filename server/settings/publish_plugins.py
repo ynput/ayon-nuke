@@ -196,7 +196,7 @@ class WriteKnobsModel(BaseSettingsModel):
     file_type: str = SettingsField(default="mov", title="File type")
     custom: list[KnobModel] = SettingsField(
         title="Additional Knobs",
-        default=[
+        default_factory=lambda: [
             KnobModel(
                 type="text",
                 name="mov64_codec",

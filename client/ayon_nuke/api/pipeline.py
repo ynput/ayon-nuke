@@ -277,6 +277,7 @@ def _on_root_create() -> None:
     # creates a new root node. So we check if current file is None to run
     # logic that we only want to apply on new scene creation.
     if current_file() is None:
+        was_modified = nuke.root().modified()
         workfile_settings = WorkfileSettings()
         on_script_create_settings = (
             workfile_settings.project_settings
@@ -298,6 +299,10 @@ def _on_root_create() -> None:
             start_workfile_template_builder()
         elif on_script_create_settings["build_template_on_close_comp"]:
             trigger_on_new_file()
+
+        # The template builder may have saved a first workfile version
+        if not was_modified and current_file() is None:
+            nuke.root().setModified(False)
 
     elif is_startup_root:
         # Started with a workfile: New Comp should build as a new file.
