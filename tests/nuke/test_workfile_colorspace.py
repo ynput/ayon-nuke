@@ -144,6 +144,14 @@ def test_missing_native_config_is_reported(workfile):
 
     assert len(report.messages) == 1
     assert MISSING_CONFIG in report.messages[0]
+    # one bullet per config, settings by their titles, not their URIs
+    lines = report.messages[0].splitlines()
+    for config in configs:
+        bullet = "\u2022 {}".format(config)
+        # `custom` is not a pick, the global OCIO config sets it
+        assert (bullet in lines) == (config != "custom")
+    assert "ayon+settings://" not in report.messages[0]
+    assert "`" not in report.messages[0]
     # also in the log; the viewer step then logs its own error
     assert report.log.errors[0] == report.messages[0]
     # nothing appended to the menus, the luts are left alone

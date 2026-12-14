@@ -2167,23 +2167,30 @@ class WorkfileSettings(object):
         Args:
             native_ocio_config (str): native OCIO config name from settings
         """
+        # `custom` is a config file path, set by the global OCIO config
         configs = [
             item.split("\t")[0]
             for item in self._root_node["OCIO_config"].values()
+            if item.split("\t")[0] != "custom"
         ]
         message = (
-            "Native OCIO config '{config}' set in AYON settings is not"
-            " available in Nuke {version}, the workfile colorspace was not"
-            " set.\n\n"
-            "Configs in this Nuke: {configs}.\n\n"
-            "Choose one of them in"
-            " `ayon+settings://nuke/imageio/workfile/native_ocio_config`,"
-            " with workfile colorspaces from that config, or use the global"
-            " OCIO config (`ayon+settings://core/imageio`)."
+            "The native OCIO config {config} from the AYON settings is not"
+            " available in Nuke {version}, so the workfile colorspace was"
+            " not set.\n\n"
+            "Configs available in this Nuke:\n"
+            "{configs}\n\n"
+            "Pick one of them, with workfile colorspaces from that config,"
+            " in the settings:\n"
+            "Nuke > Color Management (imageio) > Workfile >"
+            " Native OpenColorIO Config\n\n"
+            "Or use a global OCIO config instead:\n"
+            "Core > Color Management (ImageIO)"
         ).format(
             config=native_ocio_config,
             version=nuke.NUKE_VERSION_STRING,
-            configs=", ".join(configs),
+            configs="\n".join(
+                "\u2022 {}".format(config) for config in configs
+            ),
         )
         log.error(message)
         reported = WorkfileSettings._reported_native_ocio_configs
