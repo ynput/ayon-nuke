@@ -71,7 +71,9 @@ class ExtractModel(publish.Extractor):
             nuke.execute(
                 wg_n,
                 int(first_frame),
-                int(last_frame)
+                int(last_frame),
+                1,
+                [nuke.views()[0]],
             )
             # erase additional nodes
             for n in rm_nodes:

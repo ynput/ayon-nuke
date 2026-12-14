@@ -6,7 +6,7 @@ import nuke
 import pyblish.api
 from ayon_core.pipeline import OptionalPyblishPluginMixin
 
-from ayon_nuke.api.lib import writes_version_sync
+from ayon_nuke.api.lib import is_write_version_synced, writes_version_sync
 
 
 class IncrementWriteNodePath(
@@ -32,9 +32,10 @@ class IncrementWriteNodePath(
         if not self.is_active(instance.data):
             return
 
-        if not instance.data.get("stagingDir_is_custom"):
+        if not is_write_version_synced(instance.data):
             self.log.info(
-                f"'{instance}' instance doesn't have custom staging dir."
+                f"'{instance}' render path doesn't follow the workfile "
+                "version (no custom staging dir, or existing frames)."
             )
             return
 
@@ -43,13 +44,6 @@ class IncrementWriteNodePath(
             group_node = instance.data["transientData"]["node"]
             self.log.info(
                 f"Instance '{group_node.name()}' is missing write node!"
-            )
-            return
-
-        render_target = instance.data["render_target"]
-        if render_target in ["frames", "frames_farm"]:
-            self.log.info(
-                "Instance reuses existing frames, not updating path"
             )
             return
 
