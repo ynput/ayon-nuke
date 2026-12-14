@@ -65,6 +65,7 @@ from .pipeline import (
     update_container,
 )
 from .command import undo_chunk
+from .constants import LOADER_CATEGORY_COLORS
 from .colorspace import (
     get_formatted_display_and_view_as_dict,
     get_formatted_colorspace
@@ -720,6 +721,11 @@ class NukeLoader(LoaderPlugin):
     container_id_knob = "containerId"
     container_id = None
 
+    node_color_invalid = LOADER_CATEGORY_COLORS["invalid"]
+    node_color_not_found = LOADER_CATEGORY_COLORS["not_found"]
+    node_color_latest = LOADER_CATEGORY_COLORS["latest"]
+    node_color_outdated = LOADER_CATEGORY_COLORS["outdated"]
+
     def reset_container_id(self):
         self.container_id = "".join(random.choice(
             string.ascii_uppercase + string.digits) for _ in range(10))
@@ -778,6 +784,53 @@ class NukeLoader(LoaderPlugin):
             nuke.delete(member)
 
         return dependent_nodes
+
+    @classmethod
+    def get_node_color(cls, category: str) -> int | None:
+        """Get node color based on category and container.
+
+        Args:
+            category (str): category of the node, as returned from
+                `ayon_core.filter_containers`
+                Known categories:
+                - latest
+                - outdated
+                - invalid
+                - not_found
+
+        Returns:
+            int | None: color of the node or None if category is not known
+
+        """
+        if category == "invalid":
+            return cls.node_color_invalid
+        if category == "not_found":
+            return cls.node_color_not_found
+        if category == "latest":
+            return cls.node_color_latest
+        if category == "outdated":
+            return cls.node_color_outdated
+
+        # unknown category
+        return None
+
+    def update_node_color(self, node: nuke.Node, context: dict) -> None:
+        """Set the node's tile color by whether its version is the latest.
+
+        Args:
+            node (nuke.Node): Node to color.
+            context (dict): Representation context the node was loaded with.
+
+        """
+        version_entity = context["version"]
+        # Hero versions count as latest, like in `filter_containers`
+        is_latest = version_entity["version"] < 0 or (
+            ayon_api.version_is_latest(
+                context["project"]["name"], version_entity["id"]
+            )
+        )
+        color = self.get_node_color("latest" if is_latest else "outdated")
+        node["tile_color"].setValue(color)
 
 
 class NukeGroupLoader(LoaderPlugin):

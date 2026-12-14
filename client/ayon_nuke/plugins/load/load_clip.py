@@ -1,7 +1,6 @@
 from copy import deepcopy
 
 import nuke
-import ayon_api
 
 from ayon_core.lib import BoolDef, EnumDef
 from ayon_core.lib import Logger
@@ -227,8 +226,6 @@ class LoadClip(plugin.NukeLoader):
         if add_retime and version_data.get("retime"):
             data_imprint["addRetime"] = True
 
-        read_node["tile_color"].setValue(int("0x4ecd25ff", 16))
-
         container = containerise(
             read_node,
             name=name,
@@ -236,6 +233,7 @@ class LoadClip(plugin.NukeLoader):
             context=context,
             loader=self.__class__.__name__,
             data=data_imprint)
+        self.update_node_color(read_node, context)
 
         if add_retime and version_data.get("retime"):
             self._make_retimes(
@@ -374,18 +372,9 @@ class LoadClip(plugin.NukeLoader):
             "project_name": project_name,
         }
 
-        last_version_entity = ayon_api.get_last_version_by_product_id(
-            project_name, version_entity["productId"], fields={"id"}
-        )
-        # change color of read_node
-        if version_entity["id"] == last_version_entity["id"]:
-            color_value = "0x4ecd25ff"
-        else:
-            color_value = "0xd84f20ff"
-        read_node["tile_color"].setValue(int(color_value, 16))
-
         # Update the imprinted representation
         update_container(read_node, updated_dict)
+        self.update_node_color(read_node, context)
         self.log.info(f"updated to version: {version_name}")
 
         if add_retime and version_data.get("retime"):

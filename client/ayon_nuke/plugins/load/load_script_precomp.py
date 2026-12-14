@@ -1,23 +1,26 @@
 import nuke
-import ayon_api
 
 from ayon_core.pipeline import (
-    load,
     get_representation_path,
     AYON_INSTANCE_ID,
     AVALON_INSTANCE_ID,
 )
-from ayon_nuke.api.lib import get_avalon_knob_data, sanitize_node_name
+from ayon_nuke.api.lib import (
+    color_to_int,
+    get_avalon_knob_data,
+    sanitize_node_name,
+)
 from ayon_nuke.api import (
     INSTANCE_DATA_KNOB,
     containerise,
     get_node_data,
+    plugin,
     update_container,
 )
 from ayon_nuke.api.command import undo_chunk
 
 
-class LinkAsGroup(load.LoaderPlugin):
+class LinkAsGroup(plugin.NukeLoader):
     """Copy the published file to be pasted at the desired location"""
 
     product_base_types = {"workfile", "nukenodes"}
@@ -31,6 +34,8 @@ class LinkAsGroup(load.LoaderPlugin):
     order = 0
     icon = "file"
     color = "#cc0000"
+
+    node_color_latest = color_to_int(255, 15, 240)  # 0xff0ff0ff
 
     @staticmethod
     def _get_writes():
@@ -115,15 +120,15 @@ class LinkAsGroup(load.LoaderPlugin):
                 P["output"].setValue(output_write)
                 P["useOutput"].setValue(True)
 
-        P["tile_color"].setValue(0xff0ff0ff)
-
-        return containerise(
-                     node=P,
-                     name=name,
-                     namespace=namespace,
-                     context=context,
-                     loader=self.__class__.__name__,
-                     data=data_imprint)
+        container = containerise(
+            node=P,
+            name=name,
+            namespace=namespace,
+            context=context,
+            loader=self.__class__.__name__,
+            data=data_imprint)
+        self.update_node_color(P, context)
+        return container
 
     def switch(self, container, context):
         self.update(container, context)
@@ -166,15 +171,7 @@ class LinkAsGroup(load.LoaderPlugin):
 
         node["file"].setValue(root)
 
-        last_version_entity = ayon_api.get_last_version_by_product_id(
-            project_name, version_entity["productId"], fields={"id"}
-        )
-        # change color of node
-        if version_entity["id"] == last_version_entity["id"]:
-            color_value = "0xff0ff0ff"
-        else:
-            color_value = "0xd84f20ff"
-        node["tile_color"].setValue(int(color_value, 16))
+        self.update_node_color(node, context)
 
         self.log.info(
             "updated to version: {}".format(version_entity["version"])
