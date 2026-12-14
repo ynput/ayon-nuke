@@ -1048,11 +1048,13 @@ class ExporterReview(object):
         self.path_in = self.instance.data.get("path", None)
         if self.path_in:
             # A Write node can have a `%04d` frame token instead of `####`
-            self.path_in = re.sub(
+            dirname, basename = os.path.split(self.path_in)
+            basename = re.sub(
                 r"%0?(\d*)d",
-                lambda match: "#" * int(match.group(1) or 1),
-                self.path_in,
+                lambda match: "#" * max(int(match.group(1) or 1), 1),
+                basename,
             )
+            self.path_in = os.path.join(dirname, basename).replace("\\", "/")
         self.staging_dir = self.instance.data["stagingDir"]
         self.collection = self.instance.data.get("collection", None)
         self.data = {"representations": []}
