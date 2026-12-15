@@ -690,7 +690,10 @@ def parse_container(node):
         return
 
     # Store the node's name
-    data["objectName"] = node.fullName()
+    data.update({
+        "objectName": node.fullName(),
+        "node": node,
+    })
 
     return data
 

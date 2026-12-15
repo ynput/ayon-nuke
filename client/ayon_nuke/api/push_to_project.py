@@ -17,7 +17,7 @@ import nuke
 def bake_container(container):
     """Bake containers to read nodes."""
 
-    node = nuke.toNode(container["objectName"])
+    node = container["node"]
 
     # Fetch knobs to remove in order.
     knobs_to_remove = []

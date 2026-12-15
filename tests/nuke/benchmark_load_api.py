@@ -166,11 +166,7 @@ def main():
     context_a, context_b = contexts[repre_a], contexts[repre_b]
 
     def legacy_records():
-        # The node is what develop's `parse_container` added to the records
-        return [
-            dict(record, node=nuke.toNode(record["objectName"]))
-            for record in host.get_containers()
-        ]
+        return list(host.get_containers())
 
     # --- Legacy loader, as ayon-core develop calls it
     register_loader_plugin_path(tmpdir)

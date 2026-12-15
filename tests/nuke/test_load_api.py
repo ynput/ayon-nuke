@@ -283,10 +283,10 @@ def _clip_contexts(tmp_path, versions=(1, 2), data=None):
 
 
 def test_listing_containers_keeps_the_script_as_is(load_context, tmp_path):
-    """Containers are listed as data, without the live node.
+    """Listing keeps the node in the records without copying it.
 
-    The load API copies the listed records and copying a Nuke node adds a
-    copy of it to the script.
+    Copying a Nuke node adds a copy of it to the script. Loaders and actions
+    of other add-ons read the node from the record.
     """
     contexts, paths = _clip_contexts(tmp_path)
     get_plugin(load_context, "LoadClip", paths)
@@ -296,12 +296,14 @@ def test_listing_containers_keeps_the_script_as_is(load_context, tmp_path):
     before = node_names()
 
     for _ in range(3):
-        assert len(own_containers(load_context, "LoadClip")) == 2
-    records = list(load_context.host.get_containers())
-    copy.deepcopy(records)
+        containers = own_containers(load_context, "LoadClip")
+        assert len(containers) == 2
 
     assert node_names() == before
-    assert all("node" not in record for record in records)
+    assert all(
+        container["node"].fullName() == container.scene_identifier
+        for container in containers
+    )
 
 
 def test_each_operation_is_one_named_undo_step(
