@@ -179,14 +179,6 @@ class LoaderPluginsModel(BaseSettingsModel):
         default_factory=LoaderEnabledModel,
         title="Load Matchmove"
     )
-    SetFrameRangeLoader: LoaderEnabledModel = SettingsField(
-        default_factory=LoaderEnabledModel,
-        title="Set Frame Range"
-    )
-    SetFrameRangeWithHandlesLoader: LoaderEnabledModel = SettingsField(
-        default_factory=LoaderEnabledModel,
-        title="Set Frame Range With Handles"
-    )
     UsdCameraLoader: LoaderEnabledModel = SettingsField(
         default_factory=LoaderEnabledModel,
         title="Load USD Camera"
@@ -252,12 +244,6 @@ DEFAULT_LOADER_PLUGINS_SETTINGS = {
         "enabled": True
     },
     "MatchmoveLoader": {
-        "enabled": True
-    },
-    "SetFrameRangeLoader": {
-        "enabled": True
-    },
-    "SetFrameRangeWithHandlesLoader": {
         "enabled": True
     },
     "UsdCameraLoader": {

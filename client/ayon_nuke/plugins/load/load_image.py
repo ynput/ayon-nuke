@@ -1,22 +1,16 @@
 import nuke
 
-import ayon_api
-
-from ayon_core.pipeline import load
-
 from ayon_nuke.api.lib import (
+    get_imageio_file_rules_colorspace,
     get_imageio_input_colorspace,
     sanitize_node_name,
 )
 from ayon_nuke.api.command import undo_chunk
 
 from ayon_core.lib import NumberDef
-from ayon_core.pipeline.colorspace import (
-    get_imageio_file_rules_colorspace_from_filepath,
-    get_current_context_imageio_config_preset,
-)
 from ayon_nuke.api import (
     containerise,
+    plugin,
     update_container,
     colorspace_exists_on_node,
 )
@@ -25,7 +19,7 @@ from ayon_core.lib.transcoding import (
 )
 
 
-class LoadImage(load.LoaderPlugin):
+class LoadImage(plugin.NukeLoader):
     """Load still image into Nuke"""
 
     product_base_types = {
@@ -138,9 +132,7 @@ class LoadImage(load.LoaderPlugin):
         for k in ["source", "fps"]:
             data_imprint[k] = version_attributes.get(k, str(None))
 
-        read_node["tile_color"].setValue(int("0x4ecd25ff", 16))
-
-        return containerise(
+        container = containerise(
             read_node,
             name=name,
             namespace=namespace,
@@ -148,6 +140,8 @@ class LoadImage(load.LoaderPlugin):
             loader=self.__class__.__name__,
             data=data_imprint,
         )
+        self.update_node_color(read_node, context)
+        return container
 
     def switch(self, container, context):
         self.update(container, context)
@@ -189,11 +183,6 @@ class LoadImage(load.LoaderPlugin):
                 frame, format(frame_number, "0{}".format(padding))
             )
 
-        # Get start frame from version data
-        last_version_entity = ayon_api.get_last_version_by_product_id(
-            project_name, version_entity["productId"], fields={"id"}
-        )
-
         last = first = int(frame_number)
 
         self.set_colorspace_to_node(
@@ -217,15 +206,9 @@ class LoadImage(load.LoaderPlugin):
             "project_name": project_name,
         }
 
-        # change color of node
-        if version_entity["id"] == last_version_entity["id"]:
-            color_value = "0x4ecd25ff"
-        else:
-            color_value = "0xd84f20ff"
-        read_node["tile_color"].setValue(int(color_value, 16))
-
         # Update the imprinted representation
         update_container(read_node, updated_dict)
+        self.update_node_color(read_node, context)
         self.log.info("updated to version: {}".format(
             version_entity["version"]
         ))
@@ -325,10 +308,8 @@ class LoadImage(load.LoaderPlugin):
             self.log.debug(
                 f"Colorspace from version colorspace: {colorspace}")
 
-        config_data = get_current_context_imageio_config_preset()
-        # check if any filerules are not applicable
-        new_parsed_colorspace = get_imageio_file_rules_colorspace_from_filepath(  # noqa
-            filepath, "nuke", project_name, config_data=config_data
+        new_parsed_colorspace = get_imageio_file_rules_colorspace(
+            filepath, project_name
         )
         self.log.debug(f"Colorspace new filerules: {new_parsed_colorspace}")
 
