@@ -958,7 +958,9 @@ def get_imageio_input_colorspace(
     return preset_clrsp
 
 
-def get_imageio_file_rules_colorspace(filepath, project_name):
+def get_imageio_file_rules_colorspace(
+    filepath, project_name, project_settings: dict | None = None
+):
     """Get colorspace of the file from the imageio file rules.
 
     The OCIO config of the current context is only resolved when file
@@ -967,18 +969,24 @@ def get_imageio_file_rules_colorspace(filepath, project_name):
     Args:
         filepath (str): File path to match the file rules against.
         project_name (str): Project name.
+        project_settings (Optional[dict]): Project settings, queried if not
+            provided.
 
     Returns:
         Optional[str]: Colorspace of the matching file rule.
     """
-    file_rules = get_imageio_file_rules(project_name, "nuke")
+    file_rules = get_imageio_file_rules(
+        project_name, "nuke", project_settings=project_settings
+    )
     if not file_rules:
         return None
     return get_imageio_file_rules_colorspace_from_filepath(
         filepath,
         "nuke",
         project_name,
-        config_data=get_current_context_imageio_config_preset(),
+        config_data=get_current_context_imageio_config_preset(
+            project_settings=project_settings
+        ),
         file_rules=file_rules,
     )
 

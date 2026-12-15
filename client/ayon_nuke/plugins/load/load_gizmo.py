@@ -9,22 +9,20 @@ from ayon_nuke.api.lib import (
 )
 
 
-class LoadGizmo(plugin.NukeGroupLoader):
+class LoadGizmo(plugin.NukeGroupLoadPlugin):
     """Loading nuke Gizmo"""
 
     product_base_types = {"gizmo", "lensDistortion"}
-    product_types = product_base_types
     representations = {"*"}
     extensions = {"nk"}
 
     label = "Load Gizmo"
     order = 0
-    icon = "dropbox"
-    color = "white"
+    icon = {"type": "awesome-font", "name": "fa.dropbox", "color": "white"}
 
     node_color = "0x75338eff"
 
-    def _create_group(self, object_name: str, context: dict):
+    def _create_group(self, object_name, context):
         file = self.filepath_from_context(context).replace("\\", "/")
 
         # add group from nk
@@ -66,11 +64,9 @@ class LoadGizmoInputProcess(LoadGizmo):
     """Loading Nuke Gizmo and connect to active viewer"""
 
     product_base_types = {"gizmo"}
-    product_types = product_base_types
 
     label = "Load Gizmo - Input Process"
-    icon = "eye"
-    color = "#cc0000"
+    icon = {"type": "awesome-font", "name": "fa.eye", "color": "#cc0000"}
 
     node_color = "0x7533c1ff"
 

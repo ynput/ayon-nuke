@@ -163,12 +163,12 @@ def test_a_real_knob_of_the_group_is_not_replaced(
 
 
 def test_input_process_loader_exposes_nothing(
-    loader, make_effect_file, new_group, monkeypatch
+    loader, make_effect_file, new_group, monkeypatch, make_plugin
 ):
     """`LoadEffectsInputProcess` inherits the setting, but does not use it."""
     load_effects, set_file = loader
     LoadEffects.exposed_knobs = ["lookup"]
-    input_process = LoadEffectsInputProcess()
+    input_process = make_plugin(LoadEffectsInputProcess)
     monkeypatch.setattr(
         LoadEffectsInputProcess, "connect_active_viewer", lambda *a: True
     )
@@ -298,34 +298,38 @@ def host_settings(monkeypatch):
     monkeypatch.setattr(LoadEffects, "enabled", True, raising=False)
 
 
-def test_settings_set_the_exposed_knobs(host_settings):
-    LoadEffects.apply_settings(
+def test_settings_set_the_exposed_knobs(host_settings, make_plugin):
+    load_effects = make_plugin(
+        LoadEffects,
         {"nuke": {"load": {"LoadEffects": {
             "enabled": True, "exposed_knobs": ["lookup"],
-        }}}}
+        }}}},
     )
 
-    assert LoadEffects.exposed_knobs == ["lookup"]
+    assert load_effects.exposed_knobs == ["lookup"]
 
 
-def test_settings_from_before_the_option_still_work(host_settings):
+def test_settings_from_before_the_option_still_work(
+    host_settings, make_plugin
+):
     """A server without `exposed_knobs` sends only `enabled`."""
-    LoadEffects.apply_settings(
-        {"nuke": {"load": {"LoadEffects": {"enabled": True}}}}
+    load_effects = make_plugin(
+        LoadEffects, {"nuke": {"load": {"LoadEffects": {"enabled": True}}}}
     )
 
-    assert LoadEffects.exposed_knobs == []
-    assert LoadEffects.enabled is True
+    assert load_effects.exposed_knobs == []
+    assert load_effects.enabled is True
 
 
 def test_empty_setting_exposes_nothing(
-    host_settings, loader, make_effect_file, new_group
+    host_settings, loader, make_effect_file, new_group, make_plugin
 ):
-    load_effects, set_file = loader
-    LoadEffects.apply_settings(
+    _, set_file = loader
+    load_effects = make_plugin(
+        LoadEffects,
         {"nuke": {"load": {"LoadEffects": {
             "enabled": True, "exposed_knobs": [],
-        }}}}
+        }}}},
     )
     set_file(make_effect_file([("TimeWarp", {})]))
     group = new_group()

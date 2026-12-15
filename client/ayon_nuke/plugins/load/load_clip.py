@@ -1,24 +1,19 @@
+from __future__ import annotations
+
+import dataclasses
 from copy import deepcopy
 
 import nuke
 
 from ayon_core.lib import BoolDef, EnumDef
-from ayon_core.lib import Logger
-from ayon_core.pipeline import (
-    get_representation_path,
-)
+from ayon_core.pipeline.load import LoadItemResult
 from ayon_nuke.api.lib import (
     get_imageio_file_rules_colorspace,
     get_imageio_input_colorspace,
     maintained_selection,
     sanitize_node_name,
 )
-from ayon_nuke.api import (
-    containerise,
-    update_container,
-    colorspace_exists_on_node
-)
-from ayon_nuke.api.command import undo_chunk
+from ayon_nuke.api import colorspace_exists_on_node
 
 from ayon_core.lib.transcoding import (
     VIDEO_EXTENSIONS,
@@ -27,13 +22,11 @@ from ayon_core.lib.transcoding import (
 from ayon_nuke.api import plugin
 
 
-class LoadClip(plugin.NukeLoader):
+class LoadClip(plugin.NukeLoadPlugin):
     """Load clip into Nuke
 
     Either it is image sequence or video file.
     """
-    log = Logger.get_logger(__name__)
-
     product_base_types = {
         "source",
         "plate",
@@ -41,18 +34,16 @@ class LoadClip(plugin.NukeLoader):
         "prerender",
         "review",
     }
-    product_types = product_base_types
     representations = {"*"}
     extensions = set(
         ext.lstrip(".") for ext in IMAGE_EXTENSIONS.union(VIDEO_EXTENSIONS)
     )
 
-    settings_category = "nuke"
-
     label = "Load Clip"
     order = -20
-    icon = "file-video-o"
-    color = "white"
+    icon = {
+        "type": "awesome-font", "name": "fa.file-video-o", "color": "white"
+    }
 
     # Loaded from settings
     representations_include = []
@@ -69,23 +60,27 @@ class LoadClip(plugin.NukeLoader):
 
     node_name_template = "{class_name}_{ext}"
 
-    @classmethod
-    def get_options(cls, *args):
+    def apply_settings(self, project_settings):
+        super().apply_settings(project_settings)
+        if self.representations_include:
+            self.representations = set(self.representations_include)
+
+    def get_options(self, contexts):
         return [
             BoolDef(
                 "set_frame_range",
                 label="Set frame range from version data",
-                default=cls.options_defaults["set_frame_range"]
+                default=self.options_defaults["set_frame_range"]
             ),
             BoolDef(
                 "start_at_workfile",
                 label="Start at workfile's start frame",
-                default=cls.options_defaults["start_at_workfile"]
+                default=self.options_defaults["start_at_workfile"]
             ),
             BoolDef(
                 "add_retime",
                 label="Load with retime",
-                default=cls.options_defaults["add_retime"]
+                default=self.options_defaults["add_retime"]
             ),
             EnumDef(
                 "node_type",
@@ -96,21 +91,19 @@ class LoadClip(plugin.NukeLoader):
             ),
         ]
 
-    @classmethod
-    def get_representations(cls):
-        return cls.representations_include or cls.representations
-
-    @undo_chunk("Load Clip")
-    def load(self, context, name, namespace, options):
+    def load(self, item):
         """Load asset via database."""
-        project_name = context["project"]["name"]
-        repre_entity = context["representation"]
-        version_entity = context["version"]
+        context = item.context
+        options = item.options
+        project_name = context.project_name
+        repre_entity = context.representation_entity
+        version_entity = context.version_entity
         version_attributes = version_entity["attrib"]
         version_data = version_entity["data"]
+        name = context.product_name
 
-        # reset container id so it is always unique for each instance
-        self.reset_container_id()
+        # unique for each instance
+        container_id = self.new_container_id()
 
         # Calculate the node type before frame in path is replaced with hashes.
         node_type = options.get(
@@ -123,12 +116,16 @@ class LoadClip(plugin.NukeLoader):
 
         is_sequence = len(repre_entity["files"]) > 1
 
+        path_context = context
         if is_sequence:
-            context["representation"] = (
-                self._representation_with_hash_in_frame(repre_entity)
+            path_context = dataclasses.replace(
+                context,
+                representation_entity=(
+                    self._representation_with_hash_in_frame(repre_entity)
+                ),
             )
 
-        filepath = self.filepath_from_context(context)
+        filepath = self.filepath_from_context(path_context)
         filepath = filepath.replace("\\", "/")
         self.log.debug("_ filepath: {}".format(filepath))
 
@@ -163,14 +160,10 @@ class LoadClip(plugin.NukeLoader):
             elif extension in IMAGE_EXTENSIONS and files_count != 1:
                 first -= slate_frames
 
-        # Fallback to folder name when namespace is None
-        if namespace is None:
-            namespace = context["folder"]["name"]
-
         if not filepath:
             self.log.warning(
                 "Representation id `{}` is failing to load".format(repre_id))
-            return
+            return []
 
         read_name = self._get_node_name(context)
         read_node = nuke.createNode(
@@ -199,7 +192,7 @@ class LoadClip(plugin.NukeLoader):
             version_name = "hero"
 
         # update the name of the current undo step
-        nuke.Undo.name(f"{self.__class__.__name__}: {name} v{version_name}")
+        nuke.Undo.name(f"{self.identifier}: {name} v{version_name}")
 
         data_imprint = {
             "version": version_name,
@@ -223,28 +216,20 @@ class LoadClip(plugin.NukeLoader):
         if add_retime and version_data.get("retime"):
             data_imprint["addRetime"] = True
 
-        container = containerise(
-            read_node,
-            name=name,
-            namespace=namespace,
-            context=context,
-            loader=self.__class__.__name__,
-            data=data_imprint)
-        self.update_node_color(read_node, context)
+        container = self.containerise(read_node, context, data=data_imprint)
 
         if add_retime and version_data.get("retime"):
             self._make_retimes(
                 read_node,
                 version_attributes,
                 version_data,
+                container_id,
+                [],
             )
 
-        self.set_as_member(read_node)
+        self.set_as_member(read_node, container_id)
 
-        return container
-
-    def switch(self, container, context):
-        self.update(container, context)
+        return [container]
 
     def _representation_with_hash_in_frame(self, repre_entity):
         """Convert frame key value to padded hash
@@ -276,8 +261,31 @@ class LoadClip(plugin.NukeLoader):
         new_repre_entity["context"]["frame"] = hashed_frame
         return new_repre_entity
 
-    @undo_chunk("Update Clip")
+    def update_batch(self, items):
+        # Members of all containers from one scan of the script
+        members_by_id = self.get_members_by_container_id()
+        results = []
+        for item in items:
+            container, context = item
+            try:
+                self._update(container, context, members_by_id)
+                results.append(LoadItemResult(item, [container]))
+            except Exception as exc:
+                self.log.warning("Update failed", exc_info=True)
+                results.append(LoadItemResult.from_exception(item, exc))
+        self._set_version_colors(
+            (container, context)
+            for (container, context), result in zip(items, results)
+            if result.success
+        )
+        return results
+
     def update(self, container, context):
+        self._update(
+            container, context, self.get_members_by_container_id()
+        )
+
+    def _update(self, container, context, members_by_id):
         """Update the Loader's path
 
         Nuke automatically tries to reset some variables when changing
@@ -286,9 +294,9 @@ class LoadClip(plugin.NukeLoader):
 
         """
 
-        project_name = context["project"]["name"]
-        version_entity = context["version"]
-        repre_entity = context["representation"]
+        project_name = context.project_name
+        version_entity = context.version_entity
+        repre_entity = context.representation_entity
 
         version_attributes = version_entity["attrib"]
         version_data = version_entity["data"]
@@ -296,21 +304,23 @@ class LoadClip(plugin.NukeLoader):
 
         is_sequence = len(repre_entity["files"]) > 1
 
-        read_node = nuke.toNode(container["objectName"])
+        read_node = self.get_node(container)
 
         # update undo name
         name = container.get("name") or read_node.name()
         undo_name = f"Update: {name} to v{version_name}"
         nuke.Undo.name(undo_name)
 
+        path_context = context
         if is_sequence:
             repre_entity = self._representation_with_hash_in_frame(
                 repre_entity
             )
+            path_context = dataclasses.replace(
+                context, representation_entity=repre_entity
+            )
 
-        filepath = (
-            get_representation_path(repre_entity)
-        ).replace("\\", "/")
+        filepath = self.filepath_from_context(path_context).replace("\\", "/")
         self.log.debug("_ filepath: {}".format(filepath))
 
         start_at_workfile = "start at" in read_node['frame_mode'].value()
@@ -358,7 +368,6 @@ class LoadClip(plugin.NukeLoader):
             self._start_at_workfile_frame(read_node)
 
         updated_dict = {
-            "representation": repre_entity["id"],
             "frameStart": str(first),
             "frameEnd": str(last),
             "version": str(version_name),
@@ -366,24 +375,26 @@ class LoadClip(plugin.NukeLoader):
             "handleStart": str(handle_start),
             "handleEnd": str(handle_end),
             "fps": str(version_attributes.get("fps")),
-            "project_name": project_name,
         }
 
         # Update the imprinted representation
-        update_container(read_node, updated_dict)
-        self.update_node_color(read_node, context)
+        self.update_container(read_node, context, updated_dict)
         self.log.info(f"updated to version: {version_name}")
 
+        container_id = self.get_container_id(read_node)
+        members = members_by_id.pop(container_id, [])
         if add_retime and version_data.get("retime"):
             self._make_retimes(
                 read_node,
                 version_attributes,
                 version_data,
+                container_id,
+                members,
             )
         else:
-            self.clear_members(read_node)
+            self.clear_members(read_node, members)
 
-        self.set_as_member(read_node)
+        self.set_as_member(read_node, container_id)
 
     def set_colorspace_to_node(
         self,
@@ -417,17 +428,28 @@ class LoadClip(plugin.NukeLoader):
         else:
             self.log.info("Colorspace not set...")
 
-    @undo_chunk("Remove Clip")
+    def remove_batch(self, containers):
+        # Members of all containers from one scan of the script
+        members_by_id = self.get_members_by_container_id()
+        results = []
+        for container in containers:
+            try:
+                self._remove(container, members_by_id)
+                results.append(LoadItemResult(container))
+            except Exception as exc:
+                self.log.warning("Remove failed", exc_info=True)
+                results.append(LoadItemResult.from_exception(container, exc))
+        return results
+
     def remove(self, container):
+        self._remove(container, self.get_members_by_container_id())
+
+    def _remove(self, container, members_by_id):
         # The node is a Read or DeepRead node, see the node type option
-        read_node = nuke.toNode(container["objectName"])
-
-        # update undo name
-        name = container.get("name") or read_node.name()
-        undo_name = f"Remove: {name}"
-        nuke.Undo.name(undo_name)
-
-        members = self.get_members(read_node)
+        read_node = self.get_node(container)
+        # A copy of the read node has the same members, they are removed
+        #   with the first one.
+        members = members_by_id.pop(self.get_container_id(read_node), [])
         nuke.delete(read_node)
         for member in members:
             nuke.delete(member)
@@ -446,23 +468,28 @@ class LoadClip(plugin.NukeLoader):
         start_frame = self.script_start - slate_frames
         read_node['frame'].setValue(str(start_frame))
 
-    def _make_retimes(self, parent_node, version_attributes, version_data):
-        """Create all retime and timewarping nodes with copied animation"""
+    def _make_retimes(
+        self,
+        parent_node,
+        version_attributes,
+        version_data,
+        container_id,
+        members,
+    ):
+        """Create all retime and timewarping nodes with copied animation
+
+        The re-created retime nodes get the read node's container id, so
+        they stay its members (cleared by the next update, seen by Load
+        Effects).
+        """
         speed = version_data.get('speed', 1)
         time_warp_nodes = version_data.get('timewarps', [])
         last_node = None
-        source_id = self.get_container_id(parent_node)
-        self.log.debug("__ source_id: {}".format(source_id))
-        # On update the loader has no container id of its own: mark the
-        # re-created retime nodes with the read node's id, so they stay
-        # its members (cleared by the next update, seen by Load Effects).
-        if source_id:
-            self.container_id = source_id
-        self.log.debug("__ members: {}".format(
-            self.get_members(parent_node)))
+        self.log.debug("__ source_id: {}".format(container_id))
+        self.log.debug("__ members: {}".format(members))
 
         handle_start = version_attributes.get("handleStart") or 0
-        dependent_nodes = self.clear_members(parent_node)
+        dependent_nodes = self.clear_members(parent_node, members)
 
         with maintained_selection():
             parent_node['selected'].setValue(True)
@@ -486,7 +513,7 @@ class LoadClip(plugin.NukeLoader):
                     version_attributes["frameEnd"]
                 )
 
-                self.set_as_member(rtn)
+                self.set_as_member(rtn, container_id)
                 last_node = rtn
 
             if time_warp_nodes != []:
@@ -507,7 +534,7 @@ class LoadClip(plugin.NukeLoader):
                         # if static value `int`
                         twn["lookup"].setValue(timewarp["lookup"])
 
-                    self.set_as_member(twn)
+                    self.set_as_member(twn, container_id)
                     last_node = twn
 
             if dependent_nodes:
@@ -516,12 +543,9 @@ class LoadClip(plugin.NukeLoader):
                     last_node.setInput(i, n)
 
     def _get_node_name(self, context):
-        folder_entity = context["folder"]
-        product_name = context["product"]["name"]
-        repre_entity = context["representation"]
-
-        folder_name = folder_entity["name"]
-        repre_cont = repre_entity["context"]
+        repre_entity = context.representation_entity
+        folder_name = context.folder_entity["name"]
+        product_name = context.product_name
         name_data = {
             "folder": {
                 "name": folder_name,
@@ -532,9 +556,9 @@ class LoadClip(plugin.NukeLoader):
             "asset": folder_name,
             "subset": product_name,
             "representation": repre_entity["name"],
-            "ext": repre_cont["representation"],
+            "ext": repre_entity["context"]["representation"],
             "id": repre_entity["id"],
-            "class_name": self.__class__.__name__
+            "class_name": self.identifier
         }
 
         return sanitize_node_name(self.node_name_template.format(**name_data))
@@ -576,12 +600,14 @@ class LoadClip(plugin.NukeLoader):
             )
 
         new_parsed_colorspace = get_imageio_file_rules_colorspace(
-            filepath, project_name
+            filepath, project_name, self.project_settings
         )
         self.log.debug(f"Colorspace new filerules: {new_parsed_colorspace}")
 
         # colorspace from `project_settings/nuke/imageio/regexInputs`
-        old_parsed_colorspace = get_imageio_input_colorspace(filepath)
+        old_parsed_colorspace = get_imageio_input_colorspace(
+            filepath, self.project_settings
+        )
         self.log.debug(f"Colorspace old filerules: {old_parsed_colorspace}")
 
         return (

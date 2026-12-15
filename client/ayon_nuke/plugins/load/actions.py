@@ -3,13 +3,12 @@
 """
 
 from ayon_core.lib import Logger
-from ayon_core.pipeline import load
-from ayon_nuke.api import lib
+from ayon_nuke.api import lib, plugin
 
 log = Logger.get_logger(__name__)
 
 
-class SetFrameRangeLoader(load.LoaderPlugin):
+class SetFrameRangeLoader(plugin.NukeLoadPlugin):
     """Set frame range excluding pre- and post-handles"""
 
     product_base_types = {
@@ -19,17 +18,18 @@ class SetFrameRangeLoader(load.LoaderPlugin):
         "yeticache",
         "pointcache",
     }
-    product_types = product_base_types
     representations = {"*"}
     extensions = {"*"}
 
     label = "Set frame range"
     order = 11
-    icon = "clock-o"
-    color = "white"
+    icon = {"type": "awesome-font", "name": "fa.clock-o", "color": "white"}
 
-    def load(self, context, name, namespace, data):
-        version_entity = context["version"]
+    def can_switch_container(self, container):
+        return False
+
+    def load(self, item):
+        version_entity = item.context.version_entity
         version_attributes = version_entity["attrib"]
 
         start = version_attributes.get("frameStart")
@@ -39,12 +39,13 @@ class SetFrameRangeLoader(load.LoaderPlugin):
         if start is None or end is None:
             log.info("Skipping setting frame range because start or "
                      "end frame data is missing..")
-            return
+            return []
 
         lib.update_frame_range(start, end)
+        return []
 
 
-class SetFrameRangeWithHandlesLoader(load.LoaderPlugin):
+class SetFrameRangeWithHandlesLoader(plugin.NukeLoadPlugin):
     """Set frame range including pre- and post-handles"""
 
     product_base_types = {
@@ -54,26 +55,28 @@ class SetFrameRangeWithHandlesLoader(load.LoaderPlugin):
         "yeticache",
         "pointcache",
     }
-    product_types = product_base_types
     representations = {"*"}
 
     label = "Set frame range (with handles)"
     order = 12
-    icon = "clock-o"
-    color = "white"
+    icon = {"type": "awesome-font", "name": "fa.clock-o", "color": "white"}
 
-    def load(self, context, name, namespace, data):
-        version_attributes = context["version"]["attrib"]
+    def can_switch_container(self, container):
+        return False
+
+    def load(self, item):
+        version_attributes = item.context.version_entity["attrib"]
         start = version_attributes.get("frameStart")
         end = version_attributes.get("frameEnd")
 
         if start is None or end is None:
             print("Skipping setting frame range because start or "
                   "end frame data is missing..")
-            return
+            return []
 
         # Include handles
         start -= version_attributes.get("handleStart") or 0
         end += version_attributes.get("handleEnd") or 0
 
         lib.update_frame_range(start, end)
+        return []

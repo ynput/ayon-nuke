@@ -1,12 +1,12 @@
 """Retime nodes `LoadClip` re-creates on update stay members of the read.
 
-An update runs on a new loader instance, which never calls
-`reset_container_id`. The re-created TimeWarp got an empty container id,
-so the next update did not clear it (a second TimeWarp was added) and
-Load Effects could not see that the read node has a retime.
+The re-created TimeWarp used to get an empty container id, so the next
+update did not clear it (a second TimeWarp was added) and Load Effects
+could not see that the read node has a retime.
 """
 
 import nuke
+import pytest
 
 from ayon_nuke.plugins.load.load_clip import LoadClip
 
@@ -32,18 +32,33 @@ def _timewarp_container_ids():
     ]
 
 
-def test_update_retime_keeps_the_read_container_id():
+@pytest.fixture
+def make_retimes(make_plugin):
+    """Re-create the retime of a read node as a `LoadClip` update does."""
+
+    def _make_retimes(read):
+        loader = make_plugin(LoadClip)
+        container_id = loader.get_container_id(read)
+        members = loader.get_members_by_container_id().pop(container_id, [])
+        loader._make_retimes(
+            read, VERSION_ATTRIBUTES, VERSION_DATA, container_id, members
+        )
+
+    return _make_retimes
+
+
+def test_update_retime_keeps_the_read_container_id(make_retimes):
     read = _loaded_read()
 
-    LoadClip()._make_retimes(read, VERSION_ATTRIBUTES, VERSION_DATA)
+    make_retimes(read)
 
     assert _timewarp_container_ids() == ["read-container-id"]
 
 
-def test_second_update_replaces_the_retime():
+def test_second_update_replaces_the_retime(make_retimes):
     read = _loaded_read()
 
-    LoadClip()._make_retimes(read, VERSION_ATTRIBUTES, VERSION_DATA)
-    LoadClip()._make_retimes(read, VERSION_ATTRIBUTES, VERSION_DATA)
+    make_retimes(read)
+    make_retimes(read)
 
     assert _timewarp_container_ids() == ["read-container-id"]

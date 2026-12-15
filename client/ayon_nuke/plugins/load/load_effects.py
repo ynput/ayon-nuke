@@ -14,21 +14,16 @@ from ayon_nuke.api.lib import link_knobs
 _INPUT_LINKS = nuke.INPUTS | nuke.HIDDEN_INPUTS
 
 
-class _BaseEffectsLoader(
-    abc.ABC,
-    plugin.NukeGroupLoader,
-):
+class _BaseEffectsLoader(plugin.NukeGroupLoadPlugin):
     """Base class for loading effects"""
 
     product_base_types = {"effect"}
-    product_types = product_base_types
     representations = {"*"}
     extensions = {"json"}
 
     label = "Load Effects"
     order = 0
-    icon = "cc"
-    color = "white"
+    icon = {"type": "awesome-font", "name": "fa.cc", "color": "white"}
 
     # Loaded from settings, each loader has its own list.
     skip_node_classes: list[str] = []
@@ -38,7 +33,7 @@ class _BaseEffectsLoader(
     def on_load(self, group_node, namespace, context, options=None):
         pass
 
-    def _load_effect_json(self, context: dict) -> dict:
+    def _load_effect_json(self, context) -> dict:
         """Read the effect JSON file for the given context."""
         file = self.filepath_from_context(context).replace("\\", "/")
         with open(file, "r") as f:
@@ -229,7 +224,7 @@ class _BaseEffectsLoader(
         Unlike the imprinted `addRetime`, this also sees a plate updated to
         a version without retime, or a retime deleted by hand.
         """
-        id_knob_name = plugin.NukeLoader.container_id_knob
+        id_knob_name = plugin.NukeLoadPlugin.container_id_knob
         id_knob = read_node.knob(id_knob_name)
         container_id = id_knob.value() if id_knob else None
         if not container_id:
@@ -332,8 +327,6 @@ class LoadEffects(_BaseEffectsLoader):
 
     label = "Load Effects - nodes"
     order = 0
-    icon = "cc"
-    color = "white"
 
     attach_to_read_node = True
 
@@ -341,13 +334,12 @@ class LoadEffects(_BaseEffectsLoader):
     exposed_knobs: list[str] = []
     """Names of knobs to expose on the group node."""
 
-    @classmethod
-    def get_options(cls, *args):
+    def get_options(self, contexts):
         return [
             BoolDef(
                 "attach_to_read_node",
                 label="Attach to Read Node",
-                default=cls.attach_to_read_node,
+                default=self.attach_to_read_node,
             ),
         ]
 
@@ -394,7 +386,7 @@ class LoadEffects(_BaseEffectsLoader):
         self.on_load(group_node, namespace, context, options)
         return group_node
 
-    def _get_imprint_data(self, context: dict) -> dict:
+    def _get_imprint_data(self, context) -> dict:
         data = super()._get_imprint_data(context)
         attach_to_read_node = getattr(self, "_attach_to_read_node", None)
         if attach_to_read_node is not None:
@@ -533,8 +525,7 @@ class LoadEffectsInputProcess(_BaseEffectsLoader):
     """Loading colorspace soft effect exported from nukestudio"""
 
     label = "Load Effects - Input Process"
-    icon = "eye"
-    color = "#cc0000"
+    icon = {"type": "awesome-font", "name": "fa.eye", "color": "#cc0000"}
 
     def on_load(self, group_node, namespace, context, options=None):
         self._load_effect(group_node, namespace, context)

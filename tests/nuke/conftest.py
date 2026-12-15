@@ -1,9 +1,25 @@
 """Fixtures shared by the in-Nuke tests."""
 
+import copy
 import json
 
 import nuke
 import pytest
+
+# Settings the load plugins and their colorspace lookups read
+LOAD_SETTINGS = {
+    "core": {
+        "imageio": {
+            "file_rules": {"activate_global_file_rules": False, "rules": []},
+        },
+    },
+    "nuke": {
+        "imageio": {
+            "file_rules": {"activate_host_rules": False, "rules": []},
+            "regex_inputs": {"inputs": []},
+        },
+    },
+}
 
 
 @pytest.fixture(autouse=True)
@@ -60,7 +76,27 @@ def make_effect_file(tmp_path):
 
 
 @pytest.fixture
-def loader(monkeypatch):
+def make_plugin(monkeypatch):
+    """Make a load plugin the way `LoadContext` does, without the server.
+
+    Call it with the plugin class and optionally the project settings.
+    """
+    from ayon_core.pipeline.load import LoadContext
+    from ayon_nuke.api import NukeHost
+
+    monkeypatch.setenv("AYON_PROJECT_NAME", "test")
+    load_context = LoadContext(NukeHost())
+
+    def _make(plugin_cls, project_settings=None):
+        if project_settings is None:
+            project_settings = copy.deepcopy(LOAD_SETTINGS)
+        return plugin_cls(load_context, project_settings)
+
+    return _make
+
+
+@pytest.fixture
+def loader(monkeypatch, make_plugin):
     """Build a `LoadEffects` that reads the effect file given to `load`.
 
     Returns `(load_effects, set_file)`: the loader instance and a function
@@ -77,14 +113,16 @@ def loader(monkeypatch):
         monkeypatch.setattr(
             cls,
             "filepath_from_context",
-            classmethod(lambda cls, context: files["path"]),
+            lambda self, context: files["path"],
         )
-        monkeypatch.setattr(cls, "log", log)
+        monkeypatch.setattr(cls, "log", log, raising=False)
         # Each loader has its own setting, empty by default.
         monkeypatch.setattr(cls, "skip_node_classes", [])
     # Whatever a test sets, the class attribute goes back afterwards.
     monkeypatch.setattr(LoadEffects, "exposed_knobs", [])
-    return LoadEffects(), lambda path: files.update(path=path)
+    load_effects_ = make_plugin(LoadEffects)
+    load_effects_.log = log
+    return load_effects_, lambda path: files.update(path=path)
 
 
 @pytest.fixture

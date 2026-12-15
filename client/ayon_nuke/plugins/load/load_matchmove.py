@@ -1,29 +1,26 @@
 import nuke
-from ayon_core.pipeline import load
-from ayon_nuke.api.command import undo_chunk
+from ayon_nuke.api import plugin
 
 
-class MatchmoveLoader(load.LoaderPlugin):
+class MatchmoveLoader(plugin.NukeLoadPlugin):
     """
     This will run matchmove script to create track in script.
     """
 
     product_base_types = {"matchmove"}
-    product_types = product_base_types
     representations = {"*"}
     extensions = {"py"}
-
-    settings_category = "nuke"
 
     defaults = ["Camera", "Object"]
 
     label = "Run matchmove script"
-    icon = "empire"
-    color = "orange"
+    icon = {"type": "awesome-font", "name": "fa.empire", "color": "orange"}
 
-    @undo_chunk(label)
-    def load(self, context, name, namespace, data):
-        path = self.filepath_from_context(context)
+    def can_switch_container(self, container):
+        return False
+
+    def load(self, item):
+        path = self.filepath_from_context(item.context)
         if path.lower().endswith(".py"):
             exec(open(path).read())
 
@@ -32,4 +29,4 @@ class MatchmoveLoader(load.LoaderPlugin):
             self.log.error(msg)
             nuke.message(msg)
 
-        return True
+        return []

@@ -1,9 +1,7 @@
 import contextlib
 import nuke
 import nukescripts
-import ayon_api
 
-from ayon_core.pipeline import load
 from ayon_nuke.api.lib import (
     find_free_space_to_paste_nodes,
     get_backdrop_nodes,
@@ -14,51 +12,43 @@ from ayon_nuke.api.lib import (
     set_avalon_knob_data,
     sanitize_node_name,
 )
-from ayon_nuke.api.command import undo_chunk
-from ayon_nuke.api import containerise, update_container
+from ayon_nuke.api import plugin
 
 
-class LoadBackdropNodes(load.LoaderPlugin):
+class LoadBackdropNodes(plugin.NukeLoadPlugin):
     """Loading published .nk files to backdrop nodes"""
 
     product_base_types = {"*"}
-    product_types = product_base_types
     representations = {"*"}
     extensions = {"nk"}
 
-    settings_category = "nuke"
-
     label = "Import Nuke Nodes"
     order = 0
-    icon = "eye"
-    color = "white"
+    icon = {"type": "awesome-font", "name": "fa.eye", "color": "white"}
     node_color = "0x7533c1ff"
     remove_nodes_from_backdrop = False
 
-    @undo_chunk("Import Backdrop")
-    def load(self, context, name, namespace, data):
+    def load(self, item):
         """
         Loading function to import .nk file into script and wrap
         it on backdrop
 
         Arguments:
-            context (dict): context of version
-            name (str): name of the version
-            namespace (str): namespace name
-            data (dict): compulsory attribute > not used
+            item (LoadItem): Representation to load.
 
         Returns:
-            nuke node: containerised nuke node object
+            list[ContainerItem]: The backdrop node container.
         """
 
         # get main variables
-        namespace = namespace or context["folder"]["name"]
-        version_entity = context["version"]
+        context = item.context
+        namespace = context.folder_entity["name"]
+        version_entity = context.version_entity
 
         version_attributes = version_entity["attrib"]
         colorspace = version_attributes.get("colorSpace")
 
-        object_name = "{}_{}".format(name, namespace)
+        object_name = "{}_{}".format(context.product_name, namespace)
 
         # prepare data for imprinting
         data_imprint = {
@@ -152,15 +142,8 @@ class LoadBackdropNodes(load.LoaderPlugin):
             select_nodes(new_nodes)
             # place on backdrop
             bdn = self.set_autobackdrop(xpos, ypos, object_name)
-            return containerise(
-                node=bdn,
-                name=name,
-                namespace=namespace,
-                context=context,
-                loader=self.__class__.__name__,
-                data=data_imprint)
+            return [self.containerise(bdn, context, data=data_imprint)]
 
-    @undo_chunk("Update Backdrop")
     def update(self, container, context):
         """Update the Loader's path
 
@@ -171,13 +154,10 @@ class LoadBackdropNodes(load.LoaderPlugin):
         """
 
         # get main variables
-        # Get version from io
-        project_name = context["project"]["name"]
-        version_entity = context["version"]
-        repre_entity = context["representation"]
+        version_entity = context.version_entity
 
         # get corresponding node
-        GN = nuke.toNode(container["objectName"])
+        GN = self.get_node(container)
 
         file = self.filepath_from_context(context).replace("\\", "/")
 
@@ -189,10 +169,8 @@ class LoadBackdropNodes(load.LoaderPlugin):
         colorspace = version_attributes.get("colorSpace")
 
         data_imprint = {
-            "representation": repre_entity["id"],
             "version": version_entity["version"],
             "colorspaceInput": colorspace,
-            "project_name": project_name,
         }
 
         for k in ["source", "fps"]:
@@ -223,30 +201,18 @@ class LoadBackdropNodes(load.LoaderPlugin):
                 GN = self.set_autobackdrop(xpos, ypos, object_name)
                 set_avalon_knob_data(GN, avalon_data)
 
-        # get all versions in list
-        last_version_entity = ayon_api.get_last_version_by_product_id(
-            project_name, version_entity["productId"], fields={"id"}
-        )
-
-        # change color of node
-        if version_entity["id"] == last_version_entity["id"]:
-            color_value = self.node_color
-        else:
-            color_value = "0xd88467ff"
-        GN["tile_color"].setValue(int(color_value, 16))
-
         self.log.info(
             "updated to version: {}".format(version_entity["version"])
         )
 
-        return update_container(GN, data_imprint)
+        self.update_container(GN, context, data_imprint)
 
-    def switch(self, container, context):
-        self.update(container, context)
+    def set_version_color(self, node, is_latest):
+        color_value = self.node_color if is_latest else "0xd88467ff"
+        node["tile_color"].setValue(int(color_value, 16))
 
-    @undo_chunk("Remove Backdrop")
     def remove(self, container):
-        node = nuke.toNode(container["objectName"])
+        node = self.get_node(container)
         if self.remove_nodes_from_backdrop:
             for child_node in get_backdrop_nodes(node):
                 nuke.delete(child_node)
