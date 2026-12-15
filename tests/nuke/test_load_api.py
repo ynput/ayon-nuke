@@ -371,6 +371,35 @@ def test_nodes_are_colored_by_latest_version(
     assert requests == [{PRODUCT_ID}]
 
 
+def test_switch_of_own_containers_colors_them_once(
+    load_context, tmp_path, monkeypatch
+):
+    contexts, paths = _clip_contexts(tmp_path)
+    get_plugin(load_context, "LoadClip", paths)
+    assert_success(load_context.load_representations(
+        "LoadClip", [contexts[1], contexts[1]]
+    ))
+    clips = own_containers(load_context, "LoadClip")
+    requests = []
+    monkeypatch.setattr(
+        ayon_api,
+        "get_last_versions",
+        lambda project_name, product_ids, fields=None: requests.append(
+            set(product_ids)
+        ) or {PRODUCT_ID: {"id": "version-2"}},
+    )
+
+    result = load_context.switch_containers(
+        "LoadClip", [(clip, contexts[2]) for clip in clips]
+    )
+
+    assert_success(result)
+    assert all(
+        imprinted_representation(clip) == repre_id(2) for clip in clips
+    )
+    assert requests == [{PRODUCT_ID}]
+
+
 def test_switch_from_another_plugin_keeps_place_and_connections(
     load_context, tmp_path
 ):

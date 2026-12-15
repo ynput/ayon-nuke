@@ -1228,11 +1228,6 @@ class NukeLoadPlugin(LoadPlugin):
     def switch(
         self, container: ContainerItem, context: RepresentationContext
     ) -> list[ContainerItem]:
-        # Own containers are updated in place, the batch colors them.
-        if container.load_plugin_identifier == self.identifier:
-            self.update(container, context)
-            return [container]
-
         # The new node takes the place and connections of the old one
         old_node = self.get_node(container)
         old_name = old_node.fullName()
@@ -1276,9 +1271,11 @@ class NukeLoadPlugin(LoadPlugin):
 
     def switch_batch(self, items):
         results = super().switch_batch(items)
+        # Own containers were updated, 'update_batch' colored them
         self._set_version_colors(
             (container, result.item[1])
             for result in results
+            if result.item[0].load_plugin_identifier != self.identifier
             for container in result.containers
         )
         return results
