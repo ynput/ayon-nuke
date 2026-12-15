@@ -427,6 +427,36 @@ def test_switch_from_another_plugin_keeps_place_and_connections(
     assert (node.xpos(), node.ypos()) == (500, 300)
 
 
+def test_switch_connects_what_followed_the_members(load_context, tmp_path):
+    """The removed clip's retime fed the Blur, the new node feeds it now."""
+    retime = {
+        "retime": True,
+        "speed": 1,
+        "timewarps": [
+            {"Class": "TimeWarp", "name": "TimeWarp1", "lookup": 1.0}
+        ],
+    }
+    contexts, paths = _clip_contexts(tmp_path, versions=(1,), data=retime)
+    get_plugin(load_context, "LoadClip", paths)
+    get_plugin(load_context, "LoadImage", paths)
+    assert_success(
+        load_context.load_representations("LoadClip", [contexts[1]])
+    )
+    (clip,) = own_containers(load_context, "LoadClip")
+    (timewarp,) = nuke.allNodes(filter="TimeWarp")
+    blur = nuke.nodes.Blur()
+    blur.setInput(0, timewarp)
+
+    result = load_context.switch_containers(
+        "LoadImage", [(clip, contexts[1])]
+    )
+
+    assert_success(result)
+    assert not nuke.allNodes(filter="TimeWarp")
+    (image,) = own_containers(load_context, "LoadImage")
+    assert blur.input(0).fullName() == image.scene_identifier
+
+
 def test_clip_update_replaces_its_retime(load_context, tmp_path):
     retime = {
         "retime": True,

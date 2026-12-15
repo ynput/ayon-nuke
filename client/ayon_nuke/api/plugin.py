@@ -1228,17 +1228,23 @@ class NukeLoadPlugin(LoadPlugin):
     def switch(
         self, container: ContainerItem, context: RepresentationContext
     ) -> list[ContainerItem]:
-        # The new node takes the place and connections of the old one
+        # The new node takes the place and connections of the old one, also
+        #   those of its members, e.g. nodes after a clip's retime.
         old_node = self.get_node(container)
-        old_name = old_node.fullName()
+        old_nodes = [old_node] + self.get_members_by_container_id().get(
+            self.get_container_id(old_node), []
+        )
+        old_names = {node.fullName() for node in old_nodes}
         position = (old_node.xpos(), old_node.ypos())
         inputs = [old_node.input(index) for index in range(old_node.inputs())]
         outputs = [
             (dependent, index)
-            for dependent in old_node.dependent(nuke.INPUTS)
+            for node in old_nodes
+            for dependent in node.dependent(nuke.INPUTS)
+            if dependent.fullName() not in old_names
             for index in range(dependent.inputs())
             if dependent.input(index) is not None
-            and dependent.input(index).fullName() == old_name
+            and dependent.input(index).fullName() in old_names
         ]
         containers = super().switch(container, context)
         if containers:
