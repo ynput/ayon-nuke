@@ -1222,6 +1222,23 @@ class NukeLoadPlugin(LoadPlugin):
             "project_name": context.project_name,
         })
 
+    def get_replaced_containers(
+        self, container: ContainerItem, node: nuke.Node
+    ) -> list[ContainerItem] | None:
+        """Return value of an update that may have replaced the node.
+
+        Returns:
+            list[ContainerItem] | None: Container of 'node' when it is not
+                the container's node anymore, e.g. recreated under another
+                name. None when the container was updated in place.
+
+        """
+        if node.fullName() == container.scene_identifier:
+            return None
+        return [
+            self.load_context.container_from_host_record(parse_container(node))
+        ]
+
     def remove(self, container: ContainerItem) -> None:
         nuke.delete(self.get_node(container))
 
@@ -1457,6 +1474,7 @@ class NukeGroupLoadPlugin(NukeLoadPlugin):
                 context.version_entity["version"]
             )
         )
+        return self.get_replaced_containers(container, group_node)
 
     def set_version_color(self, node, is_latest):
         color_value = self.node_color if is_latest else "0xd84f20ff"

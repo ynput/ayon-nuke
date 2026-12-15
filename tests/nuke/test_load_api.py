@@ -457,6 +457,37 @@ def test_switch_connects_what_followed_the_members(load_context, tmp_path):
     assert blur.input(0).fullName() == image.scene_identifier
 
 
+def test_update_reports_the_container_it_replaced(load_context, tmp_path):
+    """The update recreates a renamed backdrop under its original name."""
+    contexts = {}
+    paths = {}
+    for version in (1, 2):
+        path = write_file("nodes", tmp_path / f"v{version}")
+        contexts[version] = make_context(
+            "nukenodes", "nk", "nk", version, path
+        )
+        paths[repre_id(version)] = path
+    get_plugin(load_context, "LoadBackdropNodes", paths)
+    assert_success(
+        load_context.load_representations("LoadBackdropNodes", [contexts[1]])
+    )
+    (container,) = own_containers(load_context, "LoadBackdropNodes")
+    nuke.toNode(container.scene_identifier).setName("renamedBackdrop")
+    (container,) = own_containers(load_context, "LoadBackdropNodes")
+
+    result = load_context.change_representations([(container, contexts[2])])
+
+    assert_success(result)
+    (new_container,) = result.containers
+    assert new_container.scene_identifier != "renamedBackdrop"
+    assert imprinted_representation(new_container) == repre_id(2)
+    # Listed again, without the replaced container
+    assert [
+        listed.scene_identifier
+        for listed in load_context.get_containers().values()
+    ] == [new_container.scene_identifier]
+
+
 def test_clip_update_replaces_its_retime(load_context, tmp_path):
     retime = {
         "retime": True,

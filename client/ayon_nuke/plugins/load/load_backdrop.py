@@ -206,6 +206,7 @@ class LoadBackdropNodes(plugin.NukeLoadPlugin):
         )
 
         self.update_container(GN, context, data_imprint)
+        return self.get_replaced_containers(container, GN)
 
     def set_version_color(self, node, is_latest):
         color_value = self.node_color if is_latest else "0xd88467ff"

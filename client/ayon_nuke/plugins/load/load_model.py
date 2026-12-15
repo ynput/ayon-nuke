@@ -119,6 +119,7 @@ class AlembicModelLoader(plugin.NukeLoadPlugin):
         )
 
         self.update_container(model_node, context, data_imprint)
+        return self.get_replaced_containers(container, model_node)
 
     def _select_all_items(self, node):
         # Alembic
