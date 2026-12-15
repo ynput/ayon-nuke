@@ -142,7 +142,7 @@ class LinkAsGroup(plugin.NukeLoader):
         inputs:
 
         """
-        node = container["node"]
+        node = nuke.toNode(container["objectName"])
 
         project_name = context["project"]["name"]
         version_entity = context["version"]
@@ -179,5 +179,5 @@ class LinkAsGroup(plugin.NukeLoader):
 
     @undo_chunk("Remove Precomp")
     def remove(self, container):
-        node = container["node"]
+        node = nuke.toNode(container["objectName"])
         nuke.delete(node)

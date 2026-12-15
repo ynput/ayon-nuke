@@ -61,7 +61,7 @@ class GeoImportLoader(plugin.NukeLoader):
 
     @undo_chunk("Update GeoImport")
     def update(self, container, context):
-        node: nuke.Node = container["node"]
+        node: nuke.Node = nuke.toNode(container["objectName"])
         file = self.filepath_from_context(context).replace("\\", "/")
         node[self.node_file_knob].setValue(file)
 

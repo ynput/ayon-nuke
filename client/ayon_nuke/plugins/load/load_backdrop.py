@@ -177,7 +177,7 @@ class LoadBackdropNodes(load.LoaderPlugin):
         repre_entity = context["representation"]
 
         # get corresponding node
-        GN = container["node"]
+        GN = nuke.toNode(container["objectName"])
 
         file = self.filepath_from_context(context).replace("\\", "/")
 
@@ -246,7 +246,7 @@ class LoadBackdropNodes(load.LoaderPlugin):
 
     @undo_chunk("Remove Backdrop")
     def remove(self, container):
-        node = container["node"]
+        node = nuke.toNode(container["objectName"])
         if self.remove_nodes_from_backdrop:
             for child_node in get_backdrop_nodes(node):
                 nuke.delete(child_node)

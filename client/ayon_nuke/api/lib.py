@@ -1089,7 +1089,8 @@ def check_inventory_versions(show_popup=False):
                 else:
                     color = LOADER_CATEGORY_COLORS.get(category)
                 if color:
-                    container["node"]["tile_color"].setValue(color)
+                    node = nuke.toNode(container["objectName"])
+                    node["tile_color"].setValue(color)
     except Exception as error:
         log.warning(error)
 
@@ -1903,7 +1904,7 @@ def get_container_members(container):
     Returns:
         set[nuke.Node]: The member nodes of the container.
     """
-    node = container["node"]
+    node = nuke.toNode(container["objectName"])
     members = {node}
     if node.Class() == "BackdropNode":
         members.update(get_backdrop_nodes(node))

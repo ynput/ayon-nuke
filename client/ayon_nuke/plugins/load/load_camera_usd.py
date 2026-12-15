@@ -80,7 +80,7 @@ class UsdCameraLoader(plugin.NukeLoader):
         file = self.filepath_from_context(context).replace("\\", "/")
 
         with maintained_selection():
-            camera_node = container["node"]
+            camera_node = nuke.toNode(container["objectName"])
             camera_node["frame_rate"].setValue(float(fps))
             camera_node["file"].setValue(file)
 
@@ -102,7 +102,7 @@ class UsdCameraLoader(plugin.NukeLoader):
 
     @undo_chunk("Remove USD Camera")
     def remove(self, container):
-        node = container["node"]
+        node = nuke.toNode(container["objectName"])
         nuke.delete(node)
 
     def set_usd_camera_prim_path(self, camera_node):

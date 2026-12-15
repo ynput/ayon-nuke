@@ -967,7 +967,7 @@ class NukeGroupLoader(LoaderPlugin):
         inputs:
 
         """
-        group_node: nuke.Node = container["node"]  # Group node
+        group_node = nuke.toNode(container["objectName"])
         namespace: str = container["namespace"]
 
         # Trigger load logic on the created group
@@ -992,7 +992,7 @@ class NukeGroupLoader(LoaderPlugin):
 
     @undo_chunk("Remove Group")
     def remove(self, container):
-        node = container["node"]
+        node = nuke.toNode(container["objectName"])
         nuke.delete(node)
 
     def connect_active_viewer(self, group_node):

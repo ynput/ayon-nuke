@@ -136,7 +136,7 @@ class AlembicCameraLoader(plugin.NukeLoader):
         # getting file path
         file = get_representation_path(repre_entity).replace("\\", "/")
 
-        camera_node = container["node"]
+        camera_node = nuke.toNode(container["objectName"])
         with knob_values({
             camera_node["suppress_dialog"]: True,
         }):
@@ -157,7 +157,7 @@ class AlembicCameraLoader(plugin.NukeLoader):
 
     @undo_chunk("Remove Alembic Camera")
     def remove(self, container):
-        node = container["node"]
+        node = nuke.toNode(container["objectName"])
         nuke.delete(node)
 
 

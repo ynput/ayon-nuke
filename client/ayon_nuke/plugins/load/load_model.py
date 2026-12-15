@@ -111,7 +111,7 @@ class AlembicModelLoader(plugin.NukeLoader):
         repre_entity = context["representation"]
 
         # get corresponding node
-        model_node = container["node"]
+        model_node = nuke.toNode(container["objectName"])
 
         # get main variables
         version_attributes = version_entity["attrib"]

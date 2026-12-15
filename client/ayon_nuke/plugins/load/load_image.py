@@ -155,7 +155,7 @@ class LoadImage(plugin.NukeLoader):
         inputs:
 
         """
-        read_node = container["node"]
+        read_node = nuke.toNode(container["objectName"])
         frame_number = read_node["first"].value()
 
         assert read_node.Class() == "Read", "Must be Read"
@@ -215,7 +215,7 @@ class LoadImage(plugin.NukeLoader):
 
     @undo_chunk("Remove Image")
     def remove(self, container):
-        node = container["node"]
+        node = nuke.toNode(container["objectName"])
         assert node.Class() == "Read", "Must be Read"
         nuke.delete(node)
 

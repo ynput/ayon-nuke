@@ -222,7 +222,7 @@ class LoadOcioLookNodes(plugin.NukeLoader):
     def update(self, container, context):
         repre_entity = context["representation"]
 
-        group_node = container["node"]
+        group_node = nuke.toNode(container["objectName"])
 
         filepath = get_representation_path(repre_entity)
 

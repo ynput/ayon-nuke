@@ -296,7 +296,7 @@ class LoadClip(plugin.NukeLoader):
 
         is_sequence = len(repre_entity["files"]) > 1
 
-        read_node = container["node"]
+        read_node = nuke.toNode(container["objectName"])
 
         # update undo name
         name = container.get("name") or read_node.name()
@@ -420,7 +420,7 @@ class LoadClip(plugin.NukeLoader):
     @undo_chunk("Remove Clip")
     def remove(self, container):
         # The node is a Read or DeepRead node, see the node type option
-        read_node = container["node"]
+        read_node = nuke.toNode(container["objectName"])
 
         # update undo name
         name = container.get("name") or read_node.name()
