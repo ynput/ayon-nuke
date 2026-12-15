@@ -50,7 +50,7 @@ from ayon_core.pipeline import (
     get_current_context,
 )
 from ayon_core.pipeline.create import CreateContext
-from ayon_core.pipeline.load import filter_containers, get_loaders_by_name
+from ayon_core.pipeline.load import LoadContext, filter_containers
 
 from ayon_core.pipeline.colorspace import (
     get_current_context_imageio_config_preset,
@@ -1087,11 +1087,13 @@ def check_inventory_versions(show_popup=False):
 
     # Colorize nodes
     try:
-        loaders_by_name = get_loaders_by_name()
+        plugins = LoadContext(host).get_plugins()
         for category, containers in filtered_containers._asdict().items():
             for container in containers:
-                loader = loaders_by_name.get(container.get("loader"))
-                get_node_color = getattr(loader, "get_node_color", None)
+                plugin = plugins.get(container.get("loader"))
+                # Legacy loaders are wrapped, their class has the colors
+                plugin = getattr(plugin, "plugin_cls", plugin)
+                get_node_color = getattr(plugin, "get_node_color", None)
                 if get_node_color is not None:
                     color = get_node_color(category)
                 else:
