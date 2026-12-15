@@ -144,9 +144,9 @@ class NukeHost(
         return ls()
 
     @contextlib.contextmanager
-    def load_operation(self):
+    def load_operation(self, operation):
         # One undo step for the whole operation, e.g. loading a selection
-        with undo_chunk():
+        with undo_chunk(f"AYON {operation.capitalize()}"):
             yield
 
     def install(self):

@@ -5,6 +5,7 @@ through `LoadContext`. Entities are faked and the files are written to a
 temporary folder, the server is not used.
 """
 
+import contextlib
 import copy
 import json
 import uuid
@@ -15,7 +16,7 @@ import pytest
 import ayon_api
 from ayon_core.pipeline.load import LoadItem, RepresentationContext
 from ayon_core.pipeline.load.plugins import LegacyLoadPlugin
-from ayon_nuke.api import lib
+from ayon_nuke.api import lib, pipeline
 
 PRODUCT_ID = uuid.UUID(int=100).hex
 
@@ -301,6 +302,39 @@ def test_listing_containers_keeps_the_script_as_is(load_context, tmp_path):
 
     assert node_names() == before
     assert all("node" not in record for record in records)
+
+
+def test_each_operation_is_one_named_undo_step(
+    load_context, tmp_path, monkeypatch
+):
+    names = []
+
+    @contextlib.contextmanager
+    def undo_chunk(name=""):
+        names.append(name)
+        yield
+
+    monkeypatch.setattr(pipeline, "undo_chunk", undo_chunk)
+    contexts, paths = _clip_contexts(tmp_path)
+    get_plugin(load_context, "LoadClip", paths)
+    get_plugin(load_context, "LoadImage", paths)
+
+    assert_success(load_context.load_representations(
+        "LoadClip", [contexts[1], contexts[1]]
+    ))
+    clips = own_containers(load_context, "LoadClip")
+    assert_success(load_context.change_representations(
+        [(clip, contexts[2]) for clip in clips]
+    ))
+    # Loads with one plugin and removes with another, in one operation
+    assert_success(load_context.switch_containers(
+        "LoadImage", [(clips[0], contexts[2])]
+    ))
+    assert_success(load_context.remove_containers(
+        own_containers(load_context, "LoadImage")
+    ))
+
+    assert names == ["AYON Load", "AYON Update", "AYON Switch", "AYON Remove"]
 
 
 def test_nodes_are_colored_by_latest_version(
