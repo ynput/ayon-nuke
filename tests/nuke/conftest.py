@@ -96,6 +96,46 @@ def make_plugin(monkeypatch):
 
 
 @pytest.fixture
+def load_context(monkeypatch):
+    """A `LoadContext` of the Nuke host with the add-on's load plugins.
+
+    Project 'test' with `LOAD_SETTINGS`, without the server. The latest
+    versions for the node colors are the version ids in the returned
+    context's `latest_version_ids`, by product id.
+    """
+    import ayon_api
+    from ayon_core.pipeline.load import (
+        LoadContext,
+        deregister_load_plugin_path,
+        register_load_plugin_path,
+    )
+    from ayon_nuke.api import NukeHost
+    from ayon_nuke.api.pipeline import LOAD_PATH
+
+    monkeypatch.setenv("AYON_PROJECT_NAME", "test")
+    monkeypatch.setattr(
+        LoadContext,
+        "get_project_settings",
+        lambda self: copy.deepcopy(LOAD_SETTINGS),
+    )
+    latest_version_ids = {}
+    monkeypatch.setattr(
+        ayon_api,
+        "get_last_versions",
+        lambda project_name, product_ids, fields=None: {
+            product_id: {"id": latest_version_ids[product_id]}
+            for product_id in product_ids
+            if product_id in latest_version_ids
+        },
+    )
+    register_load_plugin_path(LOAD_PATH)
+    context = LoadContext(NukeHost())
+    context.latest_version_ids = latest_version_ids
+    yield context
+    deregister_load_plugin_path(LOAD_PATH)
+
+
+@pytest.fixture
 def loader(monkeypatch, make_plugin):
     """Build a `LoadEffects` that reads the effect file given to `load`.
 
