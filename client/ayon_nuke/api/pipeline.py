@@ -1,5 +1,6 @@
 import nuke
 
+import contextlib
 import os
 import importlib
 from collections import OrderedDict, defaultdict
@@ -20,7 +21,6 @@ from ayon_core.host.interfaces import SaveWorkfileContext
 
 from ayon_core.lib import Logger
 from ayon_core.pipeline import (
-    register_loader_plugin_path,
     register_creator_plugin_path,
     register_inventory_action_path,
     register_workfile_build_plugin_path,
@@ -30,6 +30,7 @@ from ayon_core.pipeline import (
     get_current_folder_path,
     get_current_task_name,
 )
+from ayon_core.pipeline.load import register_load_plugin_path
 from ayon_core.pipeline.workfile import BuildWorkfile
 # TODO: Import directly once 'package.py' requires an ayon-core version
 #   with task in-use notification (ynput/ayon-core#2160). Until then the
@@ -94,6 +95,7 @@ from .workio import (
     has_unsaved_changes,
     current_file
 )
+from .command import undo_chunk
 from .constants import ASSIST
 from . import push_to_project
 
@@ -141,6 +143,12 @@ class NukeHost(
     def get_containers(self):
         return ls()
 
+    @contextlib.contextmanager
+    def load_operation(self):
+        # One undo step for the whole operation, e.g. loading a selection
+        with undo_chunk():
+            yield
+
     def install(self):
         """Installing all requirements for Nuke host"""
 
@@ -148,7 +156,7 @@ class NukeHost(
 
         self.log.info("Registering Nuke plug-ins..")
         pyblish.api.register_plugin_path(PUBLISH_PATH)
-        register_loader_plugin_path(LOAD_PATH)
+        register_load_plugin_path(LOAD_PATH)
         register_creator_plugin_path(CREATE_PATH)
         register_inventory_action_path(INVENTORY_PATH)
         register_workfile_build_plugin_path(WORKFILE_BUILD_PATH)
