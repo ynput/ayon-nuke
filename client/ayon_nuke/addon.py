@@ -1,13 +1,13 @@
 import os
 import platform
-from ayon_core.addon import AYONAddon, IHostAddon
+from ayon_core.addon import AYONAddon, IHostAddon, IPluginPaths
 
 from .version import __version__
 
 NUKE_ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
-class NukeAddon(AYONAddon, IHostAddon):
+class NukeAddon(AYONAddon, IHostAddon, IPluginPaths):
     name = "nuke"
     version = __version__
     host_name = "nuke"
@@ -73,3 +73,10 @@ class NukeAddon(AYONAddon, IHostAddon):
 
     def get_workfile_extensions(self):
         return [".nk"]
+
+    def get_loader_action_plugin_paths(self, host_name):
+        if host_name != self.host_name:
+            return []
+        return [
+            os.path.join(NUKE_ROOT_DIR, "plugins", "load_actions")
+        ]
