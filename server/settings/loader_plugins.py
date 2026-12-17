@@ -12,6 +12,7 @@ class LoadImageModel(LoaderEnabledModel):
     )
 
     node_name_template: str = SettingsField(
+        "",
         title="Read node name template"
     )
 
@@ -35,6 +36,7 @@ def node_type_enum_options():
 
 class LoadClipOptionsModel(BaseSettingsModel):
     set_frame_range: bool = SettingsField(
+        False,
         title="Set frame range to version frame range",
         description=(
             "When loading, set the node's frame range "
@@ -42,9 +44,11 @@ class LoadClipOptionsModel(BaseSettingsModel):
         )
     )
     start_at_workfile: bool = SettingsField(
+        False,
         title="Start at workfile's start frame"
     )
     add_retime: bool = SettingsField(
+        False,
         title="Add retime"
     )
     node_type: str = SettingsField(
@@ -57,6 +61,7 @@ class LoadClipOptionsModel(BaseSettingsModel):
 class LoadBackdropNodesModel(LoaderEnabledModel):
 
     remove_nodes_from_backdrop: bool = SettingsField(
+        False,
         title="Remove existing AYON backdrops when removing container"
     )
 
@@ -68,6 +73,7 @@ class LoadClipModel(LoaderEnabledModel):
     )
 
     node_name_template: str = SettingsField(
+        "",
         title="Read node name template"
     )
     options_defaults: LoadClipOptionsModel = SettingsField(
@@ -173,14 +179,6 @@ class LoaderPluginsModel(BaseSettingsModel):
         default_factory=LoaderEnabledModel,
         title="Load Matchmove"
     )
-    SetFrameRangeLoader: LoaderEnabledModel = SettingsField(
-        default_factory=LoaderEnabledModel,
-        title="Set Frame Range"
-    )
-    SetFrameRangeWithHandlesLoader: LoaderEnabledModel = SettingsField(
-        default_factory=LoaderEnabledModel,
-        title="Set Frame Range With Handles"
-    )
     UsdCameraLoader: LoaderEnabledModel = SettingsField(
         default_factory=LoaderEnabledModel,
         title="Load USD Camera"
@@ -246,12 +244,6 @@ DEFAULT_LOADER_PLUGINS_SETTINGS = {
         "enabled": True
     },
     "MatchmoveLoader": {
-        "enabled": True
-    },
-    "SetFrameRangeLoader": {
-        "enabled": True
-    },
-    "SetFrameRangeWithHandlesLoader": {
         "enabled": True
     },
     "UsdCameraLoader": {

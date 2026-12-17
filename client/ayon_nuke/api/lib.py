@@ -50,10 +50,12 @@ from ayon_core.pipeline import (
     get_current_context,
 )
 from ayon_core.pipeline.create import CreateContext
-from ayon_core.pipeline.load import filter_containers
+from ayon_core.pipeline.load import filter_containers, get_loaders_by_name
 
 from ayon_core.pipeline.colorspace import (
-    get_current_context_imageio_config_preset
+    get_current_context_imageio_config_preset,
+    get_imageio_file_rules,
+    get_imageio_file_rules_colorspace_from_filepath,
 )
 from ayon_core.resources import get_ayon_icon_filepath
 
@@ -68,6 +70,7 @@ from .utils import get_node_outputs
 from .colorspace import (
     get_formatted_display_and_view,
     create_viewer_profile_string,
+    get_knob_menu_names,
 )
 
 log = Logger.get_logger(__name__)
@@ -1127,6 +1130,31 @@ def get_imageio_input_colorspace(
     return preset_clrsp
 
 
+def get_imageio_file_rules_colorspace(filepath, project_name):
+    """Get colorspace of the file from the imageio file rules.
+
+    The OCIO config of the current context is only resolved when file
+    rules are set, because resolving it queries the server.
+
+    Args:
+        filepath (str): File path to match the file rules against.
+        project_name (str): Project name.
+
+    Returns:
+        Optional[str]: Colorspace of the matching file rule.
+    """
+    file_rules = get_imageio_file_rules(project_name, "nuke")
+    if not file_rules:
+        return None
+    return get_imageio_file_rules_colorspace_from_filepath(
+        filepath,
+        "nuke",
+        project_name,
+        config_data=get_current_context_imageio_config_preset(),
+        file_rules=file_rules,
+    )
+
+
 def get_viewer_input_process_node():
     """Return the Viewer input process node that is baked into reviews.
 
@@ -1223,13 +1251,17 @@ def check_inventory_versions(show_popup=False):
 
     # Colorize nodes
     try:
+        loaders_by_name = get_loaders_by_name()
         for category, containers in filtered_containers._asdict().items():
-            if category not in LOADER_CATEGORY_COLORS:
-                continue
-            color = LOADER_CATEGORY_COLORS[category]
-            color = int(color, 16)  # convert hex to nuke tile color int
             for container in containers:
-                container["node"]["tile_color"].setValue(color)
+                loader = loaders_by_name.get(container.get("loader"))
+                get_node_color = getattr(loader, "get_node_color", None)
+                if get_node_color is not None:
+                    color = get_node_color(category)
+                else:
+                    color = LOADER_CATEGORY_COLORS.get(category)
+                if color:
+                    container["node"]["tile_color"].setValue(color)
     except Exception as error:
         log.warning(error)
 
@@ -1255,6 +1287,31 @@ def _show_outdated_content_popup():
                       "your Nuke scene.")
     dialog.on_clicked.connect(_on_show_inventory)
     dialog.show()
+
+
+# Render targets that publish frames already on disk.
+EXISTING_FRAMES_RENDER_TARGETS = frozenset({"frames", "frames_farm"})
+
+
+def is_write_version_synced(instance_data):
+    """Whether the render path of an instance follows the workfile version.
+
+    Only a custom staging dir carries a version that is synced with the
+    workfile: the Write node path at collection, the review staging dir and
+    the path after the workfile version-up. Existing frames are published
+    from where they were rendered, so their path never moves: a synced path
+    would point the review and slate at a new, empty folder.
+
+    Args:
+        instance_data (dict): `instance.data` of a render instance.
+
+    Returns:
+        bool: True when the render path must follow the workfile version.
+    """
+    if not instance_data.get("stagingDir_is_custom"):
+        return False
+    render_target = instance_data.get("render_target")
+    return render_target not in EXISTING_FRAMES_RENDER_TARGETS
 
 
 def writes_version_sync(write_node, log):
@@ -1870,13 +1927,25 @@ def convert_knob_value_to_correct_type(knob_type, knob_value):
     return knob_value
 
 
-def color_gui_to_int(color_gui):
-    # Append alpha channel if not present
-    if len(color_gui) == 3:
-        color_gui = list(color_gui) + [255]
-    hex_value = (
-        "0x{0:0>2x}{1:0>2x}{2:0>2x}{3:0>2x}").format(*color_gui)
+def color_to_int(r, g, b, a=255):
+    """Convert a rgb(a) to color to a nuke compatible int color.
+
+    Args:
+        r (int): red value (0-255)
+        g (int): green value (0-255)
+        b (int): blue value (0-255)
+        a (int): alpha value (0-255)
+
+    Returns:
+        int: nuke compatible int color
+
+    """
+    hex_value = f"{r:0>2x}{g:0>2x}{b:0>2x}{a:0>2x}"
     return int(hex_value, 16)
+
+
+def color_gui_to_int(color_gui):
+    return color_to_int(*color_gui)
 
 
 def get_backdrop_nodes(backdrop_node):
@@ -2074,6 +2143,9 @@ class WorkfileSettings(object):
 
     """
 
+    # missing native OCIO configs already shown to the artist this session
+    _reported_native_ocio_configs = set()
+
     def __init__(
             self,
             root_node=None,
@@ -2087,24 +2159,36 @@ class WorkfileSettings(object):
 
         self._project_name = project_name
         self._folder_path = get_current_folder_path()
-        self._folder_entity = ayon_api.get_folder_by_path(
-            project_name, self._folder_path
-        )
         self._task_name = get_current_task_name()
         self._context_label = "{} > {}".format(self._folder_path,
                                                self._task_name)
-        self._task_entity = ayon_api.get_task_by_name(
-            project_name,
-            self._folder_entity["id"],
-            self._task_name
-        )
         self._root_node = root_node or nuke.root()
-
-        context_data = get_template_data_with_names(
-            project_name, self._folder_path, self._task_name, "nuke"
-        )
-        self.formatting_data = context_data
         self._project_setting = project_settings
+
+    @functools.cached_property
+    def folder_entity(self) -> dict:
+        """Folder entity of the current context, queried on first use."""
+        return ayon_api.get_folder_by_path(
+            self._project_name, self._folder_path
+        )
+
+    @functools.cached_property
+    def task_entity(self) -> dict:
+        """Task entity of the current context, queried on first use."""
+        return ayon_api.get_task_by_name(
+            self._project_name, self.folder_entity["id"], self._task_name
+        )
+
+    @functools.cached_property
+    def formatting_data(self) -> dict:
+        """Template data of the current context, prepared on first use."""
+        return get_template_data(
+            Anatomy.get_project_entity_from_cache(self._project_name),
+            self.folder_entity,
+            self.task_entity,
+            "nuke",
+            settings=self.project_settings,
+        )
 
     @property
     def project_settings(self) -> dict:
@@ -2202,7 +2286,8 @@ class WorkfileSettings(object):
 
         """
         config_data = get_current_context_imageio_config_preset(
-            project_settings=self.project_settings
+            project_settings=self.project_settings,
+            template_data=self.formatting_data,
         )
 
         workfile_settings = imageio_host["workfile"]
@@ -2211,13 +2296,23 @@ class WorkfileSettings(object):
 
         if not config_data:
             # no ocio config found and no custom path used
+            native_config_available = native_ocio_config in (
+                get_knob_menu_names(self._root_node["OCIO_config"])
+            )
+            if color_management == "OCIO" and not native_config_available:
+                # leave the script as it is, the workfile colorspaces
+                # belong to the missing config
+                self._report_missing_native_ocio_config(native_ocio_config)
+                return
+
             if self._root_node["colorManagement"].value() \
                         not in color_management:
                 self._root_node["colorManagement"].setValue(color_management)
 
-            # second set ocio version
-            if self._root_node["OCIO_config"].value() \
-                        not in native_ocio_config:
+            # second set ocio version, the Nuke workflow does not use it
+            if native_config_available and \
+                    self._root_node["OCIO_config"].value() \
+                    not in native_ocio_config:
                 self._root_node["OCIO_config"].setValue(native_ocio_config)
 
         else:
@@ -2263,6 +2358,7 @@ class WorkfileSettings(object):
         )
 
         # then set the rest
+        missing_values = []
         for knob, value_ in workfile_settings_output.items():
             # skip unfilled ocio config path
             # it will be dict in value
@@ -2271,28 +2367,84 @@ class WorkfileSettings(object):
             # skip empty values
             if not value_:
                 continue
-            self._root_node[knob].setValue(str(value_))
+            value_ = str(value_)
+            # Nuke would append a value missing in the current config to
+            # the menu with only a console warning
+            if value_ not in get_knob_menu_names(self._root_node[knob]):
+                missing_values.append(f"{knob}: '{value_}'")
+                continue
+            self._root_node[knob].setValue(value_)
 
-    def _get_monitor_settings(self, viewer_lut, monitor_lut):
-        """Get monitor settings from viewer and monitor lut
+        if missing_values:
+            log.warning(
+                "Workfile colorspace settings not found in the current OCIO"
+                " config, kept the current values of: {}".format(
+                    ", ".join(missing_values)
+                )
+            )
+
+    def _report_missing_native_ocio_config(self, native_ocio_config):
+        """Tell the artist the native OCIO config is not in this Nuke.
+
+        Nuke would append a missing config to the `OCIO_config` menu with
+        only a console warning and keep using `nuke-default`, e.g.
+        `aces_1.2` which Nuke 17 does not ship anymore. The message is
+        shown once per session, as this runs on every script open; the
+        error is logged each time.
 
         Args:
-            viewer_lut (str): viewer lut string
-            monitor_lut (str): monitor lut string
+            native_ocio_config (str): native OCIO config name from settings
+        """
+        # `custom` is a config file path, set by the global OCIO config
+        configs = [
+            item.split("\t")[0]
+            for item in self._root_node["OCIO_config"].values()
+            if item.split("\t")[0] != "custom"
+        ]
+        message = (
+            "The native OCIO config {config} from the AYON settings is not"
+            " available in Nuke {version}, so the workfile colorspace was"
+            " not set.\n\n"
+            "Configs available in this Nuke:\n"
+            "{configs}\n\n"
+            "Pick one of them, with workfile colorspaces from that config,"
+            " in the settings:\n"
+            "Nuke > Color Management (imageio) > Workfile >"
+            " Native OpenColorIO Config\n\n"
+            "Or use a global OCIO config instead:\n"
+            "Core > Color Management (ImageIO)"
+        ).format(
+            config=native_ocio_config,
+            version=nuke.NUKE_VERSION_STRING,
+            configs="\n".join(
+                "\u2022 {}".format(config) for config in configs
+            ),
+        )
+        log.error(message)
+        reported = WorkfileSettings._reported_native_ocio_configs
+        if native_ocio_config not in reported:
+            reported.add(native_ocio_config)
+            nuke.message(message)
+
+    def _get_monitor_settings(self, monitor_out_lut, thumbnails_lut):
+        """Get root monitor knob values from the workfile settings
+
+        Args:
+            monitor_out_lut (str): Monitor Out display and view
+            thumbnails_lut (str): Thumbnails display and view
 
         Returns:
             dict: monitor settings
         """
         output_data = {}
-        m_display, m_viewer = get_viewer_config_from_string(monitor_lut)
-        v_display, v_viewer = get_viewer_config_from_string(viewer_lut)
+        m_display, m_viewer = get_viewer_config_from_string(monitor_out_lut)
+        t_display, t_viewer = get_viewer_config_from_string(thumbnails_lut)
 
-        # set monitor lut differently (supported for nuke 14+)
         output_data["monitorOutLUT"] = create_viewer_profile_string(
             m_viewer, m_display, path_like=False)
-        # monitorLut=thumbnails - viewerProcess makes more sense
+        # monitorLut is the root's Thumbnails knob
         output_data["monitorLut"] = create_viewer_profile_string(
-            v_viewer, v_display, path_like=False)
+            t_viewer, t_display, path_like=False)
 
         return output_data
 
@@ -2656,7 +2808,7 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
     def reset_frame_range_handles(self):
         """Set frame range to current folder."""
 
-        if "attrib" not in self._task_entity:
+        if "attrib" not in self.task_entity:
             msg = "Task {} doesn't have set any 'attrib'".format(
                 self._context_label
             )
@@ -2664,7 +2816,7 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
             nuke.message(msg)
             return
 
-        task_attributes = self._task_entity["attrib"]
+        task_attributes = self.task_entity["attrib"]
 
         missing_cols = []
         check_cols = ["fps", "frameStart", "frameEnd",
@@ -2729,7 +2881,7 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
         """Set resolution to project resolution."""
         log.info("Resetting resolution")
         project_name = get_current_project_name()
-        task_attributes = self._task_entity["attrib"]
+        task_attributes = self.task_entity["attrib"]
 
         format_data = {
             "width": task_attributes["resolutionWidth"],
@@ -2738,7 +2890,11 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
             "name": project_name
         }
 
-        if any(x_ for x_ in format_data.values() if x_ is None):
+        pixel_aspect = format_data["pixel_aspect"]
+        if (
+            any(value is None for value in format_data.values())
+            or pixel_aspect <= 0
+        ):
             msg = ("Missing set shot attributes in DB."
                    "\nContact your supervisor!."
                    "\n\nWidth: `{width}`"
@@ -2746,25 +2902,44 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
                    "\nPixel Aspect: `{pixel_aspect}`").format(**format_data)
             log.error(msg)
             nuke.message(msg)
+            return
 
-        existing_format = None
+        root_format = None
         for format in nuke.formats():
             if format_data["name"] == format.name():
-                existing_format = format
+                root_format = format
                 break
 
-        if existing_format:
-            # Enforce existing format to be correct.
-            existing_format.setWidth(format_data["width"])
-            existing_format.setHeight(format_data["height"])
-            existing_format.setPixelAspect(format_data["pixel_aspect"])
-        else:
-            format_string = self.make_format_string(**format_data)
+        if root_format is None:
+            # Nuke parses decimals in a format string with the process
+            # locale, so the pixel aspect is set on the format instead.
+            # The whole number is only a placeholder: it is replaced by
+            # `setPixelAspect` below, and keeps a name like `2024_show`
+            # from being read as the pixel aspect.
+            format_string = "{width} {height} 1 {name}".format(
+                **format_data)
             log.info("Creating new format: {}".format(format_string))
-            nuke.addFormat(format_string)
+            root_format = nuke.addFormat(format_string)
+
+        # Enforce the format to be correct.
+        root_format.setWidth(int(format_data["width"]))
+        root_format.setHeight(int(format_data["height"]))
+        root_format.setPixelAspect(pixel_aspect)
+
+        # Make sure the placeholder pixel aspect did not stay, it would
+        # silently publish square pixels for an anamorphic task.
+        if abs(root_format.pixelAspect() - pixel_aspect) > 1e-4:
+            log.warning(
+                "Format %r has pixel aspect %r instead of %r.",
+                root_format.name(),
+                root_format.pixelAspect(),
+                pixel_aspect,
+            )
 
         try:
-            nuke.root()["format"].setValue(format_data["name"])
+            # Use the name of the format itself, not a name assumed to
+            # have been parsed from the format string.
+            nuke.root()["format"].setValue(root_format.name())
             log.info("Root format is set.")
 
         except Exception as error:
@@ -2780,6 +2955,11 @@ Reopening Nuke should synchronize these paths and resolve any discrepancies.
         update_node_graph()
 
     def make_format_string(self, **kwargs):
+        """Format string of a Nuke format.
+
+        Not used by `reset_resolution` anymore: Nuke reads the decimals of
+        the string with the process locale. Kept for studio code.
+        """
         if kwargs.get("r"):
             return (
                 "{width} "
@@ -3318,7 +3498,15 @@ def add_scripts_gizmo():
     project_settings = get_current_project_settings()
     platform_name = platform.system().lower()
 
-    template_data = get_current_context_template_data_and_environ()
+    template_data = None
+
+    def format_template(template: str) -> str:
+        nonlocal template_data
+        if "{" not in template:
+            return template
+        if template_data is None:
+            template_data = get_current_context_template_data_and_environ()
+        return StringTemplate.format_template(template, template_data)
 
     for gizmo_settings in project_settings["nuke"]["gizmo"]:
         # Get the toolbar.
@@ -3326,8 +3514,7 @@ def add_scripts_gizmo():
 
         toolbar_icon_path = gizmo_settings["toolbar_icon_path"][platform_name]
         if toolbar_icon_path:
-            toolbar_icon_path = StringTemplate.format_template(
-                toolbar_icon_path, template_data)
+            toolbar_icon_path = format_template(toolbar_icon_path)
 
         # Create the toolbar
         toolbar_menu = GizmoMenu(
@@ -3346,7 +3533,7 @@ def add_scripts_gizmo():
             for path in gizmos[platform_name]:
                 if not path:
                     continue
-                path = StringTemplate.format_template(path, template_data)
+                path = format_template(path)
                 gizmo_paths_to_add.append(path)
             if gizmo_paths_to_add:
                 toolbar_menu.add_gizmo_path(gizmo_paths_to_add)
@@ -3355,8 +3542,7 @@ def add_scripts_gizmo():
                 for gizmo_item in gizmo["sub_gizmo_list"]:
                     gizmo_item_icon = gizmo_item["icon"]
                     if gizmo_item_icon:
-                        gizmo_item["icon"] = StringTemplate.format_template(
-                            gizmo_item_icon, template_data)
+                        gizmo_item["icon"] = format_template(gizmo_item_icon)
             toolbar_menu.build_from_configuration(gizmos)
 
 
@@ -3378,7 +3564,7 @@ def get_current_context_template_data_and_environ():
     task_name = context["task_name"]
     host_name = get_current_host_name()
 
-    project_entity = ayon_api.get_project(project_name)
+    project_entity = Anatomy.get_project_entity_from_cache(project_name)
     anatomy = Anatomy(project_name, project_entity=project_entity)
     folder_entity = ayon_api.get_folder_by_path(project_name, folder_path)
     task_entity = ayon_api.get_task_by_name(

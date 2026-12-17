@@ -176,12 +176,16 @@ class CollectNukeWrites(pyblish.api.InstancePlugin,
         )
 
         write_node = self._write_node_helper(instance)
-        if instance.data.get("stagingDir_is_custom", False):
+        if napi.lib.is_write_version_synced(instance.data):
             self.log.info(
                 "Custom staging dir detected. "
                 "Syncing write nodes output path."
             )
             napi.lib.writes_version_sync(write_node, self.log)
+        elif render_target in napi.lib.EXISTING_FRAMES_RENDER_TARGETS:
+            self.log.debug(
+                "Instance reuses existing frames, not syncing write path."
+            )
 
         # Determine defined file type
         path = write_node["file"].value()

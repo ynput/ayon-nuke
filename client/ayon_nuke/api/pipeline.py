@@ -30,6 +30,21 @@ from ayon_core.pipeline import (
     get_current_task_name,
 )
 from ayon_core.pipeline.workfile import BuildWorkfile
+# TODO: Import directly once 'package.py' requires an ayon-core version
+#   with task in-use notification (ynput/ayon-core#2160). Until then the
+#   addon also works with older ayon-core versions.
+try:
+    from ayon_core.host import ITaskInUseHost
+    from ayon_core.pipeline.workfile.task_usage import (
+        install_task_usage_tracker,
+    )
+    HAS_TASK_IN_USE = True
+except ImportError:
+    class ITaskInUseHost:
+        """Interface is not available in older ayon-core versions."""
+
+    HAS_TASK_IN_USE = False
+
 from ayon_nuke import NUKE_ROOT_DIR
 
 # Function 'get_current_project_settings' was moved in ayon-core 1.5.1
@@ -100,7 +115,7 @@ if os.getenv("PYBLISH_GUI", None):
 
 
 class NukeHost(
-    HostBase, IWorkfileHost, ILoadHost, IPublishHost
+    HostBase, IWorkfileHost, ILoadHost, IPublishHost, ITaskInUseHost
 ):
     name = "nuke"
     about_to_save = False
@@ -153,6 +168,10 @@ class NukeHost(
 
         add_scripts_menu()
         add_scripts_gizmo()
+
+        if HAS_TASK_IN_USE:
+            install_task_usage_tracker(self)
+
         launch_workfiles_app()
 
     def get_context_data(self):
@@ -282,6 +301,7 @@ def _on_root_create() -> None:
     # creates a new root node. So we check if current file is None to run
     # logic that we only want to apply on new scene creation.
     if current_file() is None:
+        was_modified = nuke.root().modified()
         workfile_settings = WorkfileSettings()
         on_script_create_settings = (
             workfile_settings.project_settings
@@ -303,6 +323,10 @@ def _on_root_create() -> None:
             start_workfile_template_builder()
         elif on_script_create_settings["build_template_on_close_comp"]:
             trigger_on_new_file()
+
+        # The template builder may have saved a first workfile version
+        if not was_modified and current_file() is None:
+            nuke.root().setModified(False)
 
     elif is_startup_root:
         # Started with a workfile: New Comp should build as a new file.

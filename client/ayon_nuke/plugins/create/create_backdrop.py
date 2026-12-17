@@ -1,5 +1,6 @@
 from nukescripts import autoBackdrop
 
+from ayon_core.lib import MaterialSymbolsIcon
 from ayon_nuke.api import (
     NukeCreator,
     maintained_selection,
@@ -16,7 +17,7 @@ class CreateBackdrop(NukeCreator):
     label = "Nukenodes (backdrop)"
     product_base_type = "nukenodes"
     product_type = product_base_type
-    icon = "file-archive-o"
+    icon = MaterialSymbolsIcon("account_tree")
 
     # plugin attributes
     node_color = "0xdfea5dff"
