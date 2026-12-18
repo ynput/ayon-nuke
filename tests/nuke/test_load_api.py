@@ -401,6 +401,33 @@ def test_switch_of_own_containers_colors_them_once(
     assert requests == [{PRODUCT_ID}]
 
 
+def test_switch_from_another_plugin_colors_once(
+    load_context, tmp_path, monkeypatch
+):
+    contexts, paths = _clip_contexts(tmp_path)
+    get_plugin(load_context, "LoadClip", paths)
+    get_plugin(load_context, "LoadImage", paths)
+    assert_success(
+        load_context.load_representations("LoadImage", [contexts[1]])
+    )
+    (image,) = own_containers(load_context, "LoadImage")
+    requests = []
+    monkeypatch.setattr(
+        ayon_api,
+        "get_last_versions",
+        lambda project_name, product_ids, fields=None: requests.append(
+            set(product_ids)
+        ) or {PRODUCT_ID: {"id": "version-2"}},
+    )
+
+    result = load_context.switch_containers(
+        "LoadClip", [(image, contexts[2])]
+    )
+
+    assert_success(result)
+    assert requests == [{PRODUCT_ID}]
+
+
 def test_switch_from_another_plugin_keeps_place_and_connections(
     load_context, tmp_path
 ):

@@ -1323,17 +1323,6 @@ class NukeLoadPlugin(LoadPlugin):
         )
         return results
 
-    def switch_batch(self, items):
-        results = super().switch_batch(items)
-        # Own containers were updated, 'update_batch' colored them
-        self._set_version_colors(
-            (container, result.item[1])
-            for result in results
-            if result.item[0].load_plugin_identifier != self.identifier
-            for container in result.containers
-        )
-        return results
-
     def _set_version_colors(
         self,
         items: Iterable[tuple[ContainerItem, RepresentationContext]],
