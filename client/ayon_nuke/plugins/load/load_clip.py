@@ -13,7 +13,7 @@ from ayon_nuke.api.lib import (
     maintained_selection,
     sanitize_node_name,
 )
-from ayon_nuke.api import colorspace_exists_on_node
+from ayon_nuke.api import colorspace_exists_on_node, parse_container
 
 from ayon_core.lib.transcoding import (
     VIDEO_EXTENSIONS,
@@ -307,7 +307,7 @@ class LoadClip(plugin.NukeLoadPlugin):
         read_node = self.get_node(container)
 
         # update undo name
-        name = container.get("name") or read_node.name()
+        name = container.label or read_node.name()
         undo_name = f"Update: {name} to v{version_name}"
         nuke.Undo.name(undo_name)
 
@@ -324,8 +324,8 @@ class LoadClip(plugin.NukeLoadPlugin):
         self.log.debug("_ filepath: {}".format(filepath))
 
         start_at_workfile = "start at" in read_node['frame_mode'].value()
-        set_frame_range: bool = container.get("option_set_start_frame",
-            self.options_defaults["set_frame_range"]
+        set_frame_range: bool = parse_container(read_node).get(
+            "option_set_start_frame", self.options_defaults["set_frame_range"]
         )
 
         add_retime = [

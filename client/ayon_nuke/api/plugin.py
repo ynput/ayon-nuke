@@ -68,6 +68,7 @@ from .pipeline import (
     list_instances,
     remove_instance,
     containerise,
+    ls,
     parse_container,
     update_container,
 )
@@ -1122,8 +1123,9 @@ class NukeLoadPlugin(LoadPlugin):
         next to it, e.g. retimes, are its members: they have the container
         node's 'containerId'.
 
-    The script is listed once for all plugins by 'NukeHost.get_containers'
-        and each operation is one undo step, see 'NukeHost.load_operation'.
+    The script is scanned once per collection for all plugins, see
+        'collect_containers'. Each operation is one undo step, see
+        'NukeHost.load_operation'.
         Nodes are colored by whether their version is the latest once per
         batch, with one server request.
     """
@@ -1166,6 +1168,39 @@ class NukeLoadPlugin(LoadPlugin):
             self.get_node_color("latest" if is_latest else "outdated")
         )
 
+    def collect_containers(self) -> list[ContainerItem]:
+        data = self.load_context.collection_shared_data
+        records_by_loader = data.get("nuke_containers")
+        if records_by_loader is None:
+            records_by_loader = defaultdict(list)
+            for record in ls():
+                records_by_loader[record["loader"]].append(record)
+            data["nuke_containers"] = records_by_loader
+        return [
+            self.container_from_record(record)
+            for record in records_by_loader.get(self.identifier, [])
+        ]
+
+    def container_from_record(self, record: dict[str, Any]) -> ContainerItem:
+        """Container of a node, as 'parse_container' reads it.
+
+        The imprinted data stay on the node, plugins read them from there.
+            The record is kept as 'host_record' for inventory actions.
+        """
+        return ContainerItem(
+            load_plugin_identifier=self.identifier,
+            scene_identifier=record["objectName"],
+            project_name=(
+                record.get("project_name")
+                or self.load_context.get_project_name()
+            ),
+            representation_id=record["representation"],
+            label=record["name"],
+            namespace=record["namespace"],
+            version_locked=bool(record.get("version_locked")),
+            transient_data={"host_record": record},
+        )
+
     def get_node(self, container: ContainerItem) -> nuke.Node:
         """Container node of a container.
 
@@ -1205,9 +1240,7 @@ class NukeLoadPlugin(LoadPlugin):
             loader=self.identifier,
             data=data,
         )
-        return self.load_context.container_from_host_record(
-            parse_container(node)
-        )
+        return self.container_from_record(parse_container(node))
 
     def update_container(
         self,
@@ -1235,9 +1268,7 @@ class NukeLoadPlugin(LoadPlugin):
         """
         if node.fullName() == container.scene_identifier:
             return None
-        return [
-            self.load_context.container_from_host_record(parse_container(node))
-        ]
+        return [self.container_from_record(parse_container(node))]
 
     def remove(self, container: ContainerItem) -> None:
         nuke.delete(self.get_node(container))

@@ -283,10 +283,10 @@ def _clip_contexts(tmp_path, versions=(1, 2), data=None):
 
 
 def test_listing_containers_keeps_the_script_as_is(load_context, tmp_path):
-    """Listing keeps the node in the records without copying it.
+    """Listing keeps the node in the host record without copying it.
 
-    Copying a Nuke node adds a copy of it to the script. Loaders and actions
-    of other add-ons read the node from the record.
+    Copying a Nuke node adds a copy of it to the script. Inventory actions
+    and legacy loaders read the node from the record.
     """
     contexts, paths = _clip_contexts(tmp_path)
     get_plugin(load_context, "LoadClip", paths)
@@ -301,7 +301,8 @@ def test_listing_containers_keeps_the_script_as_is(load_context, tmp_path):
 
     assert node_names() == before
     assert all(
-        container["node"].fullName() == container.scene_identifier
+        container.transient_data["host_record"]["node"].fullName()
+        == container.scene_identifier
         for container in containers
     )
 
@@ -425,6 +426,33 @@ def test_switch_from_another_plugin_keeps_place_and_connections(
     node = nuke.toNode(image.scene_identifier)
     assert blur.input(0).fullName() == node.fullName()
     assert (node.xpos(), node.ypos()) == (500, 300)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Also on develop: the imprinted option reads back as the string"
+        " 'False', which is true"
+    ),
+)
+def test_clip_update_keeps_the_frame_range_option(load_context, tmp_path):
+    """The option chosen on load is read back from the node on update."""
+    contexts, paths = _clip_contexts(tmp_path)
+    get_plugin(load_context, "LoadClip", paths)
+    assert_success(load_context.load_representations(
+        "LoadClip",
+        [LoadItem(contexts[1], options={"set_frame_range": False})],
+    ))
+    (clip,) = own_containers(load_context, "LoadClip")
+    read = nuke.toNode(clip.scene_identifier)
+    read["first"].setValue(5)
+    read["last"].setValue(7)
+
+    assert_success(
+        load_context.change_representations([(clip, contexts[2])])
+    )
+
+    assert (read["first"].value(), read["last"].value()) == (5, 7)
 
 
 def test_switch_connects_what_followed_the_members(load_context, tmp_path):
