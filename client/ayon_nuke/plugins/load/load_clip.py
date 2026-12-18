@@ -100,7 +100,6 @@ class LoadClip(plugin.NukeLoadPlugin):
         version_entity = context.version_entity
         version_attributes = version_entity["attrib"]
         version_data = version_entity["data"]
-        name = context.product_name
 
         # unique for each instance
         container_id = self.new_container_id()
@@ -190,9 +189,6 @@ class LoadClip(plugin.NukeLoadPlugin):
         version_name = version_entity["version"]
         if version_name < 0:
             version_name = "hero"
-
-        # update the name of the current undo step
-        nuke.Undo.name(f"{self.identifier}: {name} v{version_name}")
 
         data_imprint = {
             "version": version_name,
@@ -305,11 +301,6 @@ class LoadClip(plugin.NukeLoadPlugin):
         is_sequence = len(repre_entity["files"]) > 1
 
         read_node = self.get_node(container)
-
-        # update undo name
-        name = container.label or read_node.name()
-        undo_name = f"Update: {name} to v{version_name}"
-        nuke.Undo.name(undo_name)
 
         path_context = context
         if is_sequence:
