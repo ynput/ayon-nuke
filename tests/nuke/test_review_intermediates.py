@@ -3,6 +3,9 @@
 An output with an image extension, like `png`, renders one file per frame and
 its representation lists those files, whether the Write node path has a `####`
 or a `%04d` frame token (#66). A movie output stays one file.
+
+A movie render is baked too: Nuke numbers the frames of a movie from 1, so
+the Read node shifts them to the frame range of the instance.
 """
 
 import logging
@@ -19,6 +22,8 @@ FIRST_FRAME = 1001
 LAST_FRAME = 1003
 
 SOURCES = ["renderMain.####.exr", "renderMain.%04d.exr"]
+# Older Write nodes keep the frame token in a movie path
+MOVIE_SOURCES = ["renderMain.mov", "renderMain.####.mov"]
 
 
 class _Extractor:
@@ -30,7 +35,7 @@ def _posix(path):
     return str(path).replace("\\", "/")
 
 
-def _make_instance(tmp_path, source, farm):
+def _make_instance(tmp_path, source, farm, file_type="exr"):
     """Collect a render instance like `CollectNukeWrites` does.
 
     Locally the source frames are rendered and collected, like
@@ -45,12 +50,14 @@ def _make_instance(tmp_path, source, farm):
     write = nuke.createNode("Write", inpanel=False)
     write.setInput(0, checker)
     write["file"].setValue(_posix(render_dir / source))
-    write["file_type"].setValue("exr")
+    write["file_type"].setValue(file_type)
 
     collection = None
     if not farm:
         nuke.execute(write.name(), FIRST_FRAME, LAST_FRAME)
-        collection = clique.assemble(os.listdir(render_dir))[0][0]
+        # A movie is one file, its representation has no collection
+        if file_type == "exr":
+            collection = clique.assemble(os.listdir(render_dir))[0][0]
 
     context = pyblish.api.Context()
     context.data.update({
@@ -134,3 +141,45 @@ def test_movie_intermediate_is_one_file(tmp_path, source, farm):
     assert repre["files"] == "renderMain.baked.mov"
     if not farm:
         assert os.path.isfile(tmp_path / "renders" / repre["files"])
+
+
+def _movie_frame_count(path):
+    read = nuke.createNode("Read", inpanel=False)
+    read["file"].fromUserText(_posix(path))
+    return read["last"].value() - read["first"].value() + 1
+
+
+@pytest.mark.parametrize("source", MOVIE_SOURCES)
+def test_movie_render_bakes_locally(tmp_path, source):
+    instance = _make_instance(tmp_path, source, farm=False, file_type="mov")
+
+    data = _bake(instance, "mov", farm=False)
+
+    baked = tmp_path / "renders" / data["representations"][0]["files"]
+    assert os.path.isfile(baked)
+    assert _movie_frame_count(baked) == LAST_FRAME - FIRST_FRAME + 1
+
+
+@pytest.mark.parametrize("source", MOVIE_SOURCES)
+def test_movie_render_bakes_on_farm(tmp_path, source):
+    """The baking script is saved before the movie is rendered on the farm."""
+    instance = _make_instance(tmp_path, source, farm=True, file_type="mov")
+    render_write = instance.data["path"]
+
+    data = _bake(instance, "mov", farm=True)
+
+    # Render the movie like the render job, then the baking job
+    write = next(
+        node for node in nuke.allNodes("Write")
+        if nuke.filename(node) == render_write
+    )
+    nuke.execute(write.name(), FIRST_FRAME, LAST_FRAME)
+    nuke.scriptClear()
+    nuke.scriptOpen(data["bakeScriptPath"])
+    read = nuke.allNodes("Read")[0]
+    assert "#" not in read["file"].value()
+    nuke.execute(data["bakeWriteNodeName"], FIRST_FRAME, LAST_FRAME)
+
+    baked = data["bakeRenderPath"]
+    assert os.path.isfile(baked)
+    assert _movie_frame_count(baked) == LAST_FRAME - FIRST_FRAME + 1
