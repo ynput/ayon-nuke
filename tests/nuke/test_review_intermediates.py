@@ -23,7 +23,11 @@ LAST_FRAME = 1003
 
 SOURCES = ["renderMain.####.exr", "renderMain.%04d.exr"]
 # Older Write nodes keep the frame token in a movie path
-MOVIE_SOURCES = ["renderMain.mov", "renderMain.####.mov"]
+MOVIE_SOURCES = [
+    "renderMain.mov",
+    "renderMain.####.mov",
+    "renderMain.%04d.mov",
+]
 
 
 class _Extractor:
