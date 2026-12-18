@@ -1145,6 +1145,8 @@ class ExporterReview(object):
         if "#" in self.fhead:
             self.fhead = self.fhead.replace("#", "")[:-1]
 
+        # Path the Read node of the baking reads
+        self.read_path = self.path_in
         if self.is_movie_input():
             # Nuke writes a movie path with a frame token (`render.####.mov`
             #  of older Write nodes) as one file named by its first frame
@@ -1154,7 +1156,8 @@ class ExporterReview(object):
                 lambda match: str(self.first_frame).zfill(len(match.group())),
                 basename,
             )
-            self.path_in = os.path.join(dirname, basename).replace("\\", "/")
+            self.read_path = os.path.join(
+                dirname, basename).replace("\\", "/")
 
     def is_movie_input(self):
         """Return whether the rendered input is a movie (one file).
@@ -1515,7 +1518,7 @@ class ExporterReviewMov(ExporterReview):
 
         # Read node
         r_node = nuke.createNode("Read")
-        r_node["file"].setValue(self.path_in)
+        r_node["file"].setValue(self.read_path)
         # do not use the localized files when publishing,
         # use the original files, because Nuke may think the
         # cached localized files are still up-to-date and use them

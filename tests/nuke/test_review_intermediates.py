@@ -183,3 +183,18 @@ def test_movie_render_bakes_on_farm(tmp_path, source):
     baked = data["bakeRenderPath"]
     assert os.path.isfile(baked)
     assert _movie_frame_count(baked) == LAST_FRAME - FIRST_FRAME + 1
+
+
+def test_image_intermediate_of_tokenized_movie_keeps_frame_token(tmp_path):
+    """An image bake of `render.####.mov` writes one file per frame."""
+    instance = _make_instance(
+        tmp_path, "renderMain.####.mov", farm=True, file_type="mov"
+    )
+
+    data = _bake(instance, "png", farm=True)
+
+    assert data["bakeRenderPath"].endswith("renderMain.baked.####.png")
+    assert data["representations"][0]["files"] == [
+        f"renderMain.baked.{frame}.png"
+        for frame in range(FIRST_FRAME, LAST_FRAME + 1)
+    ]
