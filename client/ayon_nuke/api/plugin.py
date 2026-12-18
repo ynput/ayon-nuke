@@ -56,6 +56,7 @@ from .lib import (
     is_write_version_synced,
     convert_knob_value_to_correct_type,
     sanitize_node_name,
+    MOVIE_EXTENSIONS,
 )
 from .pipeline import (
     list_instances,
@@ -1422,6 +1423,8 @@ class ExporterReviewMov(ExporterReview):
             filename_no_ext = os.path.splitext(
                 os.path.basename(self.path_in))[0]
             after_head = filename_no_ext[len(self.fhead):]
+            if not after_head:
+                after_head = "####"
             self.file = "{}{}.{}.{}".format(
                 self.fhead, self.name, after_head, self.ext)
         self.path = os.path.join(
@@ -1490,24 +1493,54 @@ class ExporterReviewMov(ExporterReview):
         product_name = self.instance.data["productName"]
         self._temp_nodes[product_name] = []
 
+        read_path = self.path_in
+        is_movie_input = (
+            os.path.splitext(read_path)[1].lower() in MOVIE_EXTENSIONS
+        )
+        if is_movie_input:
+            read_dir = os.path.dirname(read_path)
+            read_name = re.sub(
+                r"#+",
+                lambda match: "{:0{width}d}".format(
+                    int(self.first_frame), width=len(match.group(0))
+                ),
+                os.path.basename(read_path),
+            )
+            read_path = (
+                os.path.join(read_dir, read_name).replace("\\", "/")
+                if read_dir
+                else read_name
+            )
+            first_frame = 1
+            last_frame = max(
+                1, int(self.last_frame) - int(self.first_frame) + 1
+            )
+            frame_mode = "start at"
+            frame_expr = str(int(self.first_frame))
+        else:
+            first_frame = self.first_frame
+            last_frame = self.last_frame
+            frame_mode = "expression"
+            frame_expr = ""
+
         # Read node
         r_node = nuke.createNode("Read")
-        r_node["file"].setValue(self.path_in)
+        r_node["file"].setValue(read_path)
         # do not use the localized files when publishing,
         # use the original files, because Nuke may think the
         # cached localized files are still up-to-date and use them
         r_node["localizationPolicy"].setValue(3)
-        r_node["first"].setValue(self.first_frame)
-        r_node["origfirst"].setValue(self.first_frame)
-        r_node["last"].setValue(self.last_frame)
-        r_node["origlast"].setValue(self.last_frame)
+        r_node["first"].setValue(first_frame)
+        r_node["origfirst"].setValue(first_frame)
+        r_node["last"].setValue(last_frame)
+        r_node["origlast"].setValue(last_frame)
         r_node["colorspace"].setValue(self.write_colorspace)
         r_node["on_error"].setValue(kwargs.get("fill_missing_frames", "0"))
 
         # do not rely on defaults, set explicitly
         # to be sure it is set correctly
-        r_node["frame_mode"].setValue("expression")
-        r_node["frame"].setValue("")
+        r_node["frame_mode"].setValue(frame_mode)
+        r_node["frame"].setValue(frame_expr)
 
         if read_raw:
             r_node["raw"].setValue(1)

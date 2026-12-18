@@ -19,6 +19,11 @@ FIRST_FRAME = 1001
 LAST_FRAME = 1003
 
 SOURCES = ["renderMain.####.exr", "renderMain.%04d.exr"]
+MOVIE_SOURCES = [
+    "renderMain.mov",
+    "renderMain.####.mov",
+    "renderMain.%04d.mov",
+]
 
 
 class _Extractor:
@@ -30,12 +35,13 @@ def _posix(path):
     return str(path).replace("\\", "/")
 
 
-def _make_instance(tmp_path, source, farm):
+def _make_instance(tmp_path, source, farm, file_type="exr"):
     """Collect a render instance like `CollectNukeWrites` does.
 
     Locally the source frames are rendered and collected, like
     `ExtractRenderLocal` does. On the farm nothing is rendered yet.
     """
+    nuke.scriptClear()
     render_dir = tmp_path / "renders"
     render_dir.mkdir()
     nuke.endGroup()
@@ -45,12 +51,14 @@ def _make_instance(tmp_path, source, farm):
     write = nuke.createNode("Write", inpanel=False)
     write.setInput(0, checker)
     write["file"].setValue(_posix(render_dir / source))
-    write["file_type"].setValue("exr")
+    write["file_type"].setValue(file_type)
 
     collection = None
     if not farm:
         nuke.execute(write.name(), FIRST_FRAME, LAST_FRAME)
-        collection = clique.assemble(os.listdir(render_dir))[0][0]
+        collections, _ = clique.assemble(os.listdir(render_dir))
+        if collections:
+            collection = collections[0]
 
     context = pyblish.api.Context()
     context.data.update({
@@ -134,3 +142,45 @@ def test_movie_intermediate_is_one_file(tmp_path, source, farm):
     assert repre["files"] == "renderMain.baked.mov"
     if not farm:
         assert os.path.isfile(tmp_path / "renders" / repre["files"])
+
+
+@pytest.mark.parametrize("farm", [False, True], ids=["local", "farm"])
+@pytest.mark.parametrize("source", MOVIE_SOURCES)
+def test_bake_from_movie_render(tmp_path, source, farm):
+    instance = _make_instance(tmp_path, source, farm, file_type="mov")
+
+    data = _bake(instance, "mov", farm)
+
+    repre = data["representations"][0]
+    assert repre["files"] == "renderMain.baked.mov"
+    baked_path = tmp_path / "renders" / repre["files"]
+    if not farm:
+        assert baked_path.is_file()
+        return
+
+    # Simulate farm execution: job 1 renders the source movie, then job 2
+    # executes the saved baking script.
+    nuke.execute(nuke.allNodes("Write")[0].name(), FIRST_FRAME, LAST_FRAME)
+    nuke.scriptClear()
+    nuke.scriptOpen(data["bakeScriptPath"])
+    nuke.execute(data["bakeWriteNodeName"], FIRST_FRAME, LAST_FRAME)
+    assert baked_path.is_file()
+
+
+def test_image_intermediate_from_movie_render(tmp_path):
+    instance = _make_instance(
+        tmp_path, "renderMain.mov", farm=False, file_type="mov"
+    )
+
+    data = _bake(instance, "png", farm=False)
+
+    expected = [
+        f"renderMain.baked.{frame}.png"
+        for frame in range(FIRST_FRAME, LAST_FRAME + 1)
+    ]
+    repre = data["representations"][0]
+    assert repre["files"] == expected
+    render_dir = tmp_path / "renders"
+    assert sorted(
+        name for name in os.listdir(render_dir) if name.endswith(".png")
+    ) == expected
