@@ -16,7 +16,8 @@ import pytest
 import ayon_api
 from ayon_core.pipeline.load import LoadItem, RepresentationContext
 from ayon_core.pipeline.load.plugins import LegacyLoadPlugin
-from ayon_nuke.api import lib, pipeline
+from ayon_nuke.api import lib
+from ayon_nuke.api import plugin as nuke_plugin
 
 PRODUCT_ID = uuid.UUID(int=100).hex
 
@@ -317,7 +318,7 @@ def test_each_operation_is_one_named_undo_step(
         names.append(name)
         yield
 
-    monkeypatch.setattr(pipeline, "undo_chunk", undo_chunk)
+    monkeypatch.setattr(nuke_plugin, "undo_chunk", undo_chunk)
     contexts, paths = _clip_contexts(tmp_path)
     get_plugin(load_context, "LoadClip", paths)
     get_plugin(load_context, "LoadImage", paths)

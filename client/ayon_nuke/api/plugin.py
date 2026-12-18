@@ -3,6 +3,7 @@ from __future__ import annotations
 import nuke
 import re
 import os
+import contextlib
 import copy
 import inspect
 import pathlib
@@ -1125,7 +1126,7 @@ class NukeLoadPlugin(LoadPlugin):
 
     The script is scanned once per collection for all plugins, see
         'collect_containers'. Each operation is one undo step, see
-        'NukeHost.load_operation'.
+        'operation_scope'.
         Nodes are colored by whether their version is the latest once per
         batch, with one server request.
     """
@@ -1167,6 +1168,12 @@ class NukeLoadPlugin(LoadPlugin):
         node["tile_color"].setValue(
             self.get_node_color("latest" if is_latest else "outdated")
         )
+
+    @contextlib.contextmanager
+    def operation_scope(self, operation: str):
+        # One undo step for the whole operation, e.g. loading a selection
+        with undo_chunk(f"AYON {operation.capitalize()}"):
+            yield
 
     def collect_containers(self) -> list[ContainerItem]:
         data = self.load_context.collection_shared_data

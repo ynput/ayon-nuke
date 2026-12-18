@@ -1,6 +1,5 @@
 import nuke
 
-import contextlib
 import os
 import importlib
 from collections import OrderedDict, defaultdict
@@ -95,7 +94,6 @@ from .workio import (
     has_unsaved_changes,
     current_file
 )
-from .command import undo_chunk
 from .constants import ASSIST
 from . import push_to_project
 
@@ -142,12 +140,6 @@ class NukeHost(
 
     def get_containers(self):
         return ls()
-
-    @contextlib.contextmanager
-    def load_operation(self, operation):
-        # One undo step for the whole operation, e.g. loading a selection
-        with undo_chunk(f"AYON {operation.capitalize()}"):
-            yield
 
     def install(self):
         """Installing all requirements for Nuke host"""
