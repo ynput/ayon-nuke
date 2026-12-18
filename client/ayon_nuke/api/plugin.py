@@ -51,6 +51,7 @@ from .lib import (
     get_filenames_without_hash,
     get_work_default_directory,
     get_render_path_template,
+    MOVIE_EXTENSIONS,
     link_knobs,
     get_version_from_path,
     is_write_version_synced,
@@ -1144,6 +1145,31 @@ class ExporterReview(object):
         if "#" in self.fhead:
             self.fhead = self.fhead.replace("#", "")[:-1]
 
+        # Path the Read node of the baking reads
+        self.read_path = self.path_in
+        if self.is_movie_input():
+            # Nuke writes a movie path with a frame token (`render.####.mov`
+            #  of older Write nodes) as one file named by its first frame
+            dirname, basename = os.path.split(self.path_in)
+            basename = re.sub(
+                r"#+",
+                lambda match: str(self.first_frame).zfill(len(match.group())),
+                basename,
+            )
+            self.read_path = os.path.join(
+                dirname, basename).replace("\\", "/")
+
+    def is_movie_input(self):
+        """Return whether the rendered input is a movie (one file).
+
+        Returns:
+            bool: True when the input path has a movie extension.
+        """
+        if not self.path_in or self.collection:
+            return False
+        ext = os.path.splitext(self.path_in)[1].lower()
+        return ext in MOVIE_EXTENSIONS
+
     def get_representation_data(
         self,
         tags=None,
@@ -1492,22 +1518,35 @@ class ExporterReviewMov(ExporterReview):
 
         # Read node
         r_node = nuke.createNode("Read")
-        r_node["file"].setValue(self.path_in)
+        r_node["file"].setValue(self.read_path)
         # do not use the localized files when publishing,
         # use the original files, because Nuke may think the
         # cached localized files are still up-to-date and use them
         r_node["localizationPolicy"].setValue(3)
-        r_node["first"].setValue(self.first_frame)
-        r_node["origfirst"].setValue(self.first_frame)
-        r_node["last"].setValue(self.last_frame)
-        r_node["origlast"].setValue(self.last_frame)
+        first_frame = self.first_frame
+        last_frame = self.last_frame
+        movie_input = self.is_movie_input()
+        if movie_input:
+            # Nuke numbers the frames of a movie from 1. The movie may not
+            #  exist yet (farm), so its frame range is set, not read.
+            first_frame = 1
+            last_frame = self.last_frame - self.first_frame + 1
+        r_node["first"].setValue(first_frame)
+        r_node["origfirst"].setValue(first_frame)
+        r_node["last"].setValue(last_frame)
+        r_node["origlast"].setValue(last_frame)
         r_node["colorspace"].setValue(self.write_colorspace)
         r_node["on_error"].setValue(kwargs.get("fill_missing_frames", "0"))
 
         # do not rely on defaults, set explicitly
         # to be sure it is set correctly
-        r_node["frame_mode"].setValue("expression")
-        r_node["frame"].setValue("")
+        if movie_input:
+            # Shift the movie frames to the frame range of the instance
+            r_node["frame_mode"].setValue("start at")
+            r_node["frame"].setValue(str(self.first_frame))
+        else:
+            r_node["frame_mode"].setValue("expression")
+            r_node["frame"].setValue("")
 
         if read_raw:
             r_node["raw"].setValue(1)
