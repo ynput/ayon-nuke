@@ -18,7 +18,7 @@ class ExtractSilhouetteShapes(publish.Extractor,
                               AYONPyblishPluginMixin):
     """Silhouette shapes extractor"""
     label = 'Extract Silhouette Shapes'
-    section_label = "Silhouette Shapes Options"
+    section_label = "Silhouette Shapes"
     order = pyblish.api.ExtractorOrder
     families = ["matteshapes"]
     hosts = ["nuke"]
