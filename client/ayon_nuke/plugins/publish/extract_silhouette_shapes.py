@@ -4,7 +4,7 @@ import os
 import nuke
 import pyblish.api
 
-from ayon_core.pipeline import publish, OptionalPyblishPluginMixin
+from ayon_core.pipeline import publish, AYONPyblishPluginMixin
 from ayon_core.lib import BoolDef
 from ayon_nuke.api.lib import (
     maintained_selection,
@@ -15,7 +15,7 @@ from ayon_nuke.vendor.NukeFXExporter import silhouetteFxsExporter
 
 
 class ExtractSilhouetteShapes(publish.Extractor,
-                              OptionalPyblishPluginMixin):
+                              AYONPyblishPluginMixin):
     """Silhouette shapes extractor"""
     label = 'Extract Silhouette Shapes'
     order = pyblish.api.ExtractorOrder
