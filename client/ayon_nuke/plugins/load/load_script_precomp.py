@@ -7,13 +7,12 @@ from ayon_core.pipeline import (
 )
 from ayon_nuke.api.lib import (
     color_to_int,
-    get_avalon_knob_data,
+    get_instance_data,
+    get_legacy_knob_id,
     sanitize_node_name,
 )
 from ayon_nuke.api import (
-    INSTANCE_DATA_KNOB,
     containerise,
-    get_node_data,
     plugin,
     update_container,
 )
@@ -41,9 +40,9 @@ class LinkAsGroup(plugin.NukeLoader):
     def _get_writes():
         """Return AYON writes (new and legacy), else native writes."""
         writes = [n.name() for n in nuke.allNodes(filter="Group")
-                  if "write" in get_node_data(n, INSTANCE_DATA_KNOB).get(
+                  if "write" in get_instance_data(n).get(
                       "creator_identifier", "")
-                  or get_avalon_knob_data(n, create=False).get("id") in {
+                  or get_legacy_knob_id(n) in {
                       AYON_INSTANCE_ID, AVALON_INSTANCE_ID}]
         if not writes:
             writes = [n.name() for n in nuke.allNodes(filter="Write")]
@@ -73,7 +72,7 @@ class LinkAsGroup(plugin.NukeLoader):
             "frameEnd": last,
             "version": version_entity["version"]
         }
-        # add additional metadata from the version to imprint to Avalon knob
+        # add additional metadata from the version to imprint to metadata knob
         for k in [
             "frameStart",
             "frameEnd",
