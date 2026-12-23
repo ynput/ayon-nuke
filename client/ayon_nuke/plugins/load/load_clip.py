@@ -91,7 +91,7 @@ class LoadClip(plugin.NukeLoadPlugin):
             ),
         ]
 
-    def load(self, item):
+    def _load_representation(self, item):
         """Load asset via database."""
         context = item.context
         options = item.options
@@ -257,7 +257,7 @@ class LoadClip(plugin.NukeLoadPlugin):
         new_repre_entity["context"]["frame"] = hashed_frame
         return new_repre_entity
 
-    def update_batch(self, items):
+    def update(self, items):
         # Members of all containers from one scan of the script
         members_by_id = self.get_members_by_container_id()
         results = []
@@ -276,7 +276,7 @@ class LoadClip(plugin.NukeLoadPlugin):
         )
         return results
 
-    def update(self, container, context):
+    def _update_container(self, container, context):
         self._update(
             container, context, self.get_members_by_container_id()
         )
@@ -419,7 +419,7 @@ class LoadClip(plugin.NukeLoadPlugin):
         else:
             self.log.info("Colorspace not set...")
 
-    def remove_batch(self, containers):
+    def remove(self, containers):
         # Members of all containers from one scan of the script
         members_by_id = self.get_members_by_container_id()
         results = []
@@ -432,7 +432,7 @@ class LoadClip(plugin.NukeLoadPlugin):
                 results.append(LoadItemResult.from_exception(container, exc))
         return results
 
-    def remove(self, container):
+    def _remove_container(self, container):
         self._remove(container, self.get_members_by_container_id())
 
     def _remove(self, container, members_by_id):

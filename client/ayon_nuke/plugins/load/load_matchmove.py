@@ -19,7 +19,7 @@ class MatchmoveLoader(plugin.NukeLoadPlugin):
     def can_switch_container(self, container):
         return False
 
-    def load(self, item):
+    def _load_representation(self, item):
         path = self.filepath_from_context(item.context)
         if path.lower().endswith(".py"):
             exec(open(path).read())

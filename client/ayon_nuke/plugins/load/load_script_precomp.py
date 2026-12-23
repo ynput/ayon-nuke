@@ -41,7 +41,7 @@ class LinkAsGroup(plugin.NukeLoadPlugin):
             writes = [n.name() for n in nuke.allNodes(filter="Write")]
         return writes
 
-    def load(self, item):
+    def _load_representation(self, item):
         context = item.context
         # for k, v in context.items():
         #     log.info("key: `{}`, value: {}\n".format(k, v))
@@ -112,7 +112,7 @@ class LinkAsGroup(plugin.NukeLoadPlugin):
 
         return [self.containerise(P, context, data=data_imprint)]
 
-    def update(self, container, context):
+    def _update_container(self, container, context):
         """Update the Loader's path
 
         Nuke automatically tries to reset some variables when changing

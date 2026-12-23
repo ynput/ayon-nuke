@@ -24,7 +24,7 @@ class AlembicCameraLoader(plugin.NukeLoadPlugin):
     node_color_latest = color_to_int(52, 105, 255)  # 0x3469ffff
     node_color_outdated = color_to_int(216, 132, 103)  # 0xd88467ff
 
-    def load(self, item):
+    def _load_representation(self, item):
         context = item.context
         # get main variables
         version_entity = context.version_entity
@@ -77,7 +77,7 @@ class AlembicCameraLoader(plugin.NukeLoadPlugin):
 
         return [self.containerise(camera_node, context, data=data_imprint)]
 
-    def update(self, container, context):
+    def _update_container(self, container, context):
         """
             Called by Scene Inventory when look should be updated to current
             version.
@@ -132,8 +132,8 @@ class FbxCameraLoader(AlembicCameraLoader):
     extensions = {"fbx"}
     label = "Load FBX Camera"
 
-    def load(self, item):
-        containers = super().load(item)
+    def _load_representation(self, item):
+        containers = super()._load_representation(item)
         fbx_camera_node = self.get_node(containers[0])
 
         # Nuke forces 7 standard FBX cameras

@@ -26,7 +26,7 @@ class LoadOcioLookNodes(plugin.NukeLoadPlugin):
     # json file variables
     schema_version = 1
 
-    def load(self, item):
+    def _load_representation(self, item):
         """
         Loading function to get the soft effects to particular read node
 
@@ -197,7 +197,7 @@ class LoadOcioLookNodes(plugin.NukeLoadPlugin):
 
         return group_node
 
-    def update(self, container, context):
+    def _update_container(self, container, context):
         group_node = self.get_node(container)
 
         filepath = self.filepath_from_context(context)

@@ -96,6 +96,9 @@ def no_server(monkeypatch):
         "get_last_version_by_product_id",
         lambda *args, **kwargs: {"id": "version-id"},
     )
+    monkeypatch.setattr(
+        ayon_api, "get_last_versions", lambda *args, **kwargs: {}
+    )
 
 
 @pytest.fixture
@@ -111,7 +114,9 @@ def load(monkeypatch, make_plugin):
         nuke.endGroup()
         loader = make_plugin(loader_cls)
         item = LoadItem(RepresentationContext.from_legacy_dict(context))
-        (container,) = loader.load(item)
+        (result,) = loader.load([item])
+        assert result.success, result.traceback or result.error
+        (container,) = result.containers
         return nuke.toNode(container.scene_identifier)
 
     return _load

@@ -1278,7 +1278,7 @@ class NukeLoadPlugin(LoadPlugin):
             return None
         return [self.container_from_record(parse_container(node))]
 
-    def remove(self, container: ContainerItem) -> None:
+    def _remove_container(self, container: ContainerItem) -> None:
         nuke.delete(self.get_node(container))
 
     def switch(
@@ -1313,8 +1313,8 @@ class NukeLoadPlugin(LoadPlugin):
                 dependent.setInput(index, node)
         return containers
 
-    def load_batch(self, items):
-        results = super().load_batch(items)
+    def load(self, items):
+        results = super().load(items)
         self._set_version_colors(
             (container, result.item.context)
             for result in results
@@ -1322,8 +1322,8 @@ class NukeLoadPlugin(LoadPlugin):
         )
         return results
 
-    def update_batch(self, items):
-        results = super().update_batch(items)
+    def update(self, items):
+        results = super().update(items)
         self._set_version_colors(
             (container, result.item[1])
             for result in results
@@ -1472,7 +1472,7 @@ class NukeGroupLoadPlugin(NukeLoadPlugin):
             inpanel=False
         )
 
-    def load(self, item):
+    def _load_representation(self, item):
         context = item.context
         namespace = context.folder_entity["name"]
         object_name = sanitize_node_name(
@@ -1491,7 +1491,7 @@ class NukeGroupLoadPlugin(NukeLoadPlugin):
             group_node, context, data=self._get_imprint_data(context)
         )]
 
-    def update(self, container, context):
+    def _update_container(self, container, context):
         group_node = self.get_node(container)
         group_node = self.on_update(group_node, container.namespace, context)
         self.update_container(

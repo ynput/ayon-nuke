@@ -58,7 +58,7 @@ class LoadImage(plugin.NukeLoadPlugin):
             )
         ]
 
-    def load(self, item):
+    def _load_representation(self, item):
         context = item.context
         options = item.options
         project_name = context.project_name
@@ -126,7 +126,7 @@ class LoadImage(plugin.NukeLoadPlugin):
 
         return [self.containerise(read_node, context, data=data_imprint)]
 
-    def update(self, container, context):
+    def _update_container(self, container, context):
         """Update the Loader's path
 
         Nuke automatically tries to reset some variables when changing
@@ -189,7 +189,7 @@ class LoadImage(plugin.NukeLoadPlugin):
             version_entity["version"]
         ))
 
-    def remove(self, container):
+    def _remove_container(self, container):
         node = self.get_node(container)
         assert node.Class() == "Read", "Must be Read"
         nuke.delete(node)

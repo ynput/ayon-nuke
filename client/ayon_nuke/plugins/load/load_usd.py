@@ -24,7 +24,7 @@ class GeoImportLoader(plugin.NukeLoadPlugin):
     node_class = "GeoImport"
     node_file_knob = "file"
 
-    def load(self, item):
+    def _load_representation(self, item):
         context = item.context
         namespace = context.folder_entity["name"]
         object_name = sanitize_node_name(
@@ -44,7 +44,7 @@ class GeoImportLoader(plugin.NukeLoadPlugin):
 
         return [self.containerise(node, context)]
 
-    def update(self, container, context):
+    def _update_container(self, container, context):
         node = self.get_node(container)
         file = self.filepath_from_context(context).replace("\\", "/")
         node[self.node_file_knob].setValue(file)

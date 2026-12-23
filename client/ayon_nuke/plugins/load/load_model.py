@@ -25,7 +25,7 @@ class AlembicModelLoader(plugin.NukeLoadPlugin):
     node_color_latest = color_to_int(78, 205, 145)  # 0x4ecd91ff
     node_color_outdated = color_to_int(216, 132, 103)  # 0xd88467ff
 
-    def load(self, item):
+    def _load_representation(self, item):
         context = item.context
         # get main variables
         version_entity = context.version_entity
@@ -70,7 +70,7 @@ class AlembicModelLoader(plugin.NukeLoadPlugin):
 
         return [self.containerise(model_node, context, data=data_imprint)]
 
-    def update(self, container, context):
+    def _update_container(self, container, context):
         """
             Called by Scene Inventory when look should be updated to current
             version.

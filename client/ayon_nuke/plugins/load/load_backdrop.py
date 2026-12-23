@@ -28,7 +28,7 @@ class LoadBackdropNodes(plugin.NukeLoadPlugin):
     node_color = "0x7533c1ff"
     remove_nodes_from_backdrop = False
 
-    def load(self, item):
+    def _load_representation(self, item):
         """
         Loading function to import .nk file into script and wrap
         it on backdrop
@@ -144,7 +144,7 @@ class LoadBackdropNodes(plugin.NukeLoadPlugin):
             bdn = self.set_autobackdrop(xpos, ypos, object_name)
             return [self.containerise(bdn, context, data=data_imprint)]
 
-    def update(self, container, context):
+    def _update_container(self, container, context):
         """Update the Loader's path
 
         Nuke automatically tries to reset some variables when changing
@@ -210,7 +210,7 @@ class LoadBackdropNodes(plugin.NukeLoadPlugin):
         color_value = self.node_color if is_latest else "0xd88467ff"
         node["tile_color"].setValue(int(color_value, 16))
 
-    def remove(self, container):
+    def _remove_container(self, container):
         node = self.get_node(container)
         if self.remove_nodes_from_backdrop:
             for child_node in get_backdrop_nodes(node):
