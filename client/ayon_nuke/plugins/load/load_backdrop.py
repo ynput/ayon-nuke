@@ -161,7 +161,9 @@ class LoadBackdropNodes(plugin.NukeLoadPlugin):
 
         file = self.filepath_from_context(context).replace("\\", "/")
 
-        object_name = "{}_{}".format(container.label, container.namespace)
+        object_name = "{}_{}".format(
+            context.product_name, context.folder_entity["name"]
+        )
 
         version_attributes = version_entity["attrib"]
         colorspace = version_attributes.get("colorSpace")

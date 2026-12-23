@@ -1,12 +1,14 @@
 """Load plugins through the load API, as the loader and scene inventory do.
 
-Each plugin loads, lists, updates and removes its containers
-through `LoadContext`. Entities are faked and the files are written to a
-temporary folder, the server is not used.
+Each plugin loads, lists, updates (to another version, product and
+representation) and removes its containers through `LoadContext`. Entities
+are faked and the files are written to a temporary folder, the server is
+not used.
 """
 
 import contextlib
 import copy
+import dataclasses
 import json
 import uuid
 
@@ -106,6 +108,32 @@ def make_context(product_base_type, repre_name, ext, version, path):
     )
 
 
+def other_context(context, number, product=None, folder=None, name=None):
+    """Representation `number` of another product, folder or name."""
+    folder_entity = dict(context.folder_entity)
+    if folder:
+        folder_entity.update(id=f"{folder}-id", name=folder, path=f"/{folder}")
+    product_entity = dict(context.product_entity)
+    if product:
+        product_entity.update(id=uuid.UUID(int=number + 100).hex, name=product)
+    repre_entity = copy.deepcopy(context.representation_entity)
+    repre_entity["id"] = repre_id(number)
+    if name:
+        repre_entity["name"] = name
+        repre_entity["context"]["representation"] = name
+    return dataclasses.replace(
+        context,
+        folder_entity=folder_entity,
+        product_entity=product_entity,
+        version_entity={
+            **context.version_entity,
+            "id": f"version-{number}",
+            "productId": product_entity["id"],
+        },
+        representation_entity=repre_entity,
+    )
+
+
 def _write_nk(path, node_class):
     nuke.scriptClear()
     nuke.createNode(node_class, inpanel=False)
@@ -166,8 +194,9 @@ def get_plugin(load_context, identifier, paths):
     return plugin
 
 
-def own_containers(load_context, identifier):
-    load_context.reset_containers()
+def own_containers(load_context, identifier, reset=True):
+    if reset:
+        load_context.reset_containers()
     return sorted(
         (
             container
@@ -237,18 +266,32 @@ def test_load_update_remove(
         for container in containers
     )
 
-    result = load_context.change_representations(
-        [(container, contexts[2]) for container in containers]
+    other_product = other_context(
+        contexts[2], 3, product="productOther", folder="sh020"
     )
+    other_repre = other_context(other_product, 4, name=f"{repre_name}Other")
+    paths[other_product.representation_id] = paths[repre_id(2)]
+    paths[other_repre.representation_id] = paths[repre_id(2)]
+    for context in (contexts[2], other_product, other_repre):
+        result = load_context.change_representations(
+            [(container, context) for container in containers]
+        )
 
-    assert_success(result)
-    containers = own_containers(load_context, identifier)
-    assert len(containers) == count
-    assert all(
-        container.representation_id == repre_id(2)
-        and imprinted_representation(container) == repre_id(2)
-        for container in containers
-    )
+        assert_success(result)
+        # As cached by the load context, then as listed from the script
+        for containers in (
+            own_containers(load_context, identifier, reset=False),
+            own_containers(load_context, identifier),
+        ):
+            assert len(containers) == count
+            assert all(
+                container.representation_id == context.representation_id
+                and imprinted_representation(container)
+                == context.representation_id
+                and container.label == context.product_name
+                and container.namespace == context.folder_entity["name"]
+                for container in containers
+            )
 
     result = load_context.remove_containers(containers)
 

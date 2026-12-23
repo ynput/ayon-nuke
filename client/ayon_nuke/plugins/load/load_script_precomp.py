@@ -145,3 +145,4 @@ class LinkAsGroup(plugin.NukeLoadPlugin):
         self.log.info(
             "updated to version: {}".format(version_entity["version"])
         )
+        return self.get_replaced_containers(container, node)

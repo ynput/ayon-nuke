@@ -361,6 +361,7 @@ class LoadClip(plugin.NukeLoadPlugin):
             self.clear_members(read_node, members)
 
         self.set_as_member(read_node, container_id)
+        return self.get_replaced_containers(container, read_node)
 
     def set_colorspace_to_node(
         self,

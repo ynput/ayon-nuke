@@ -1256,9 +1256,15 @@ class NukeLoadPlugin(LoadPlugin):
         context: RepresentationContext,
         data: dict[str, Any] | None = None,
     ) -> None:
-        """Imprint the representation the node was updated to."""
+        """Imprint the representation the node was updated to.
+
+        The product and folder name are imprinted too, the representation
+            may be of another product or folder.
+        """
         update_container(node, {
             **(data or {}),
+            "name": context.product_name,
+            "namespace": context.folder_entity["name"],
             "representation": context.representation_id,
             "project_name": context.project_name,
         })
@@ -1266,17 +1272,24 @@ class NukeLoadPlugin(LoadPlugin):
     def get_replaced_containers(
         self, container: ContainerItem, node: nuke.Node
     ) -> list[ContainerItem] | None:
-        """Return value of an update that may have replaced the node.
+        """Return value of an update, the container listed again if needed.
 
         Returns:
             list[ContainerItem] | None: Container of 'node' when it is not
                 the container's node anymore, e.g. recreated under another
-                name. None when the container was updated in place.
+                name, or when the update changed its label or namespace,
+                e.g. to another product. None when the container is
+                unchanged.
 
         """
-        if node.fullName() == container.scene_identifier:
+        updated = self.container_from_record(parse_container(node))
+        if (
+            updated.scene_identifier == container.scene_identifier
+            and updated.label == container.label
+            and updated.namespace == container.namespace
+        ):
             return None
-        return [self.container_from_record(parse_container(node))]
+        return [updated]
 
     def _remove_container(self, container: ContainerItem) -> None:
         nuke.delete(self.get_node(container))
@@ -1468,7 +1481,9 @@ class NukeGroupLoadPlugin(NukeLoadPlugin):
 
     def _update_container(self, container, context):
         group_node = self.get_node(container)
-        group_node = self.on_update(group_node, container.namespace, context)
+        group_node = self.on_update(
+            group_node, context.folder_entity["name"], context
+        )
         self.update_container(
             group_node, context, self._get_imprint_data(context)
         )

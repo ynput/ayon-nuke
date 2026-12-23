@@ -76,6 +76,7 @@ class UsdCameraLoader(plugin.NukeLoadPlugin):
         )
 
         self.update_container(camera_node, context)
+        return self.get_replaced_containers(container, camera_node)
 
     def set_usd_camera_prim_path(self, camera_node):
         """Set the camera prim path on the Camera4 node.

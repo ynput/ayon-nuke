@@ -214,6 +214,7 @@ class LoadOcioLookNodes(plugin.NukeLoadPlugin):
             group_node["name"].value()))
 
         self.update_container(group_node, context)
+        return self.get_replaced_containers(container, group_node)
 
     def _load_json_data(self, filepath):
         # getting data from json file with unicode conversion

@@ -188,6 +188,7 @@ class LoadImage(plugin.NukeLoadPlugin):
         self.log.info("updated to version: {}".format(
             version_entity["version"]
         ))
+        return self.get_replaced_containers(container, read_node)
 
     def _remove_container(self, container):
         node = self.get_node(container)

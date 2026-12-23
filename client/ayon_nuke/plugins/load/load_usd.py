@@ -51,6 +51,7 @@ class GeoImportLoader(plugin.NukeLoadPlugin):
 
         # update representation id
         self.update_container(node, context)
+        return self.get_replaced_containers(container, node)
 
 
 class GeoReferenceLoader(GeoImportLoader):

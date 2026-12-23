@@ -123,6 +123,7 @@ class AlembicCameraLoader(plugin.NukeLoadPlugin):
         )
 
         self.update_container(camera_node, context, data_imprint)
+        return self.get_replaced_containers(container, camera_node)
 
 
 class FbxCameraLoader(AlembicCameraLoader):
