@@ -88,7 +88,7 @@ def loaded_read(read_node):
 
 
 def _containerise_group(load_effects, group):
-    """Imprint the group as `NukeGroupLoadPlugin.load` does."""
+    """Imprint the group as `NukeGroupLoadPlugin` does on load."""
     containerise(
         group,
         name="effectMain",

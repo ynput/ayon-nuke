@@ -1087,36 +1087,6 @@ class NukeGroupLoader(LoaderPlugin):
         return data
 
 
-def get_latest_version_ids(
-    contexts: Iterable[RepresentationContext],
-) -> set[str]:
-    """Ids of the versions that are the last version of their product.
-
-    One request per project, for any number of contexts.
-
-    Args:
-        contexts (Iterable[RepresentationContext]): Loaded representations.
-
-    Returns:
-        set[str]: Ids of the versions that are the latest.
-
-    """
-    product_ids_by_project = defaultdict(set)
-    for context in contexts:
-        product_ids_by_project[context.project_name].add(
-            context.product_entity["id"]
-        )
-
-    latest_ids = set()
-    for project_name, product_ids in product_ids_by_project.items():
-        for version_entity in ayon_api.get_last_versions(
-            project_name, product_ids, fields={"id"}
-        ).values():
-            if version_entity:
-                latest_ids.add(version_entity["id"])
-    return latest_ids
-
-
 class NukeLoadPlugin(LoadPlugin):
     """Base class for Nuke load plugins.
 
@@ -1127,9 +1097,8 @@ class NukeLoadPlugin(LoadPlugin):
 
     The script is scanned once per collection for all plugins, see
         'collect_containers'. Each operation is one undo step, see
-        'operation_scope'.
-        Nodes are colored by whether their version is the latest once per
-        batch, with one server request.
+        'operation_scope'. Loaded and updated nodes are colored by whether
+        their version is the latest, with one server request per project.
     """
     skip_discovery = True
     settings_category = "nuke"
@@ -1317,12 +1286,19 @@ class NukeLoadPlugin(LoadPlugin):
         items: Iterable[tuple[ContainerItem, RepresentationContext]],
     ) -> None:
         items = list(items)
-        if not items:
-            return
-        try:
-            latest_ids = get_latest_version_ids(
-                context for _, context in items
+        product_ids_by_project = defaultdict(set)
+        for _, context in items:
+            product_ids_by_project[context.project_name].add(
+                context.product_entity["id"]
             )
+        latest_ids = set()
+        try:
+            for project_name, product_ids in product_ids_by_project.items():
+                for version_entity in ayon_api.get_last_versions(
+                    project_name, product_ids, fields={"id"}
+                ).values():
+                    if version_entity:
+                        latest_ids.add(version_entity["id"])
         except Exception:
             # The nodes are loaded, a failed query only leaves them uncolored
             self.log.warning(

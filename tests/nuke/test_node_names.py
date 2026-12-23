@@ -62,7 +62,11 @@ def context():
     return {
         "project": {"name": "test"},
         "folder": {"name": FOLDER},
-        "product": {"name": PRODUCT, "productType": "matteShapes"},
+        "product": {
+            "id": "product-id",
+            "name": PRODUCT,
+            "productType": "matteShapes",
+        },
         "version": {
             "id": "version-id",
             "productId": "product-id",
