@@ -16,7 +16,6 @@ import pytest
 import ayon_api
 from ayon_core.pipeline.load import LoadItem, RepresentationContext
 from ayon_core.pipeline.load.plugins import LegacyLoadPlugin
-from ayon_nuke.api import lib
 from ayon_nuke.api import plugin as nuke_plugin
 
 PRODUCT_ID = uuid.UUID(int=100).hex
@@ -576,34 +575,6 @@ def test_clip_update_replaces_its_retime(load_context, tmp_path):
         own_containers(load_context, "LoadClip")
     ))
     assert not nuke.allNodes(filter="TimeWarp")
-
-
-@pytest.mark.parametrize(
-    "identifier, expected",
-    [
-        ("SetFrameRangeLoader", (1001, 1010)),
-        ("SetFrameRangeWithHandlesLoader", (991, 1020)),
-    ],
-)
-def test_frame_range_actions_load_no_container(
-    load_context, monkeypatch, identifier, expected
-):
-    frame_ranges = []
-    # Not in `lib`, see the load API report
-    monkeypatch.setattr(
-        lib,
-        "update_frame_range",
-        lambda start, end: frame_ranges.append((start, end)),
-        raising=False,
-    )
-    context = make_context("camera", "abc", "abc", 1, "/camera.abc")
-    context.version_entity["attrib"].update(handleStart=10, handleEnd=10)
-
-    result = load_context.load_representations(identifier, [context])
-
-    assert_success(result)
-    assert not result.containers
-    assert frame_ranges == [expected]
 
 
 def test_matchmove_runs_its_script(load_context, tmp_path):

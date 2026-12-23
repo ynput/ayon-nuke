@@ -18,7 +18,7 @@ from ayon_core.host import (
 
 from ayon_core.host.interfaces import SaveWorkfileContext
 
-from ayon_core.lib import Logger
+from ayon_core.lib import Logger, emit_event
 from ayon_core.pipeline import (
     register_creator_plugin_path,
     register_inventory_action_path,
@@ -242,9 +242,11 @@ def add_nuke_callbacks(project_settings: dict = None):
     QtCore.QCoreApplication.instance().aboutToQuit.connect(_on_about_to_quit)
 
     nuke.addOnScriptLoad(on_script_load)
+    nuke.addOnScriptLoad(emit_event, args=("open",))
 
     # set checker for last versions on loaded containers
     nuke.addOnScriptSave(check_inventory_versions)
+    nuke.addOnScriptSave(emit_event, args=("save",))
 
     if nuke_settings["dirmap"]["enabled"]:
         log.info("Added Nuke's dir-mapping callback ...")
