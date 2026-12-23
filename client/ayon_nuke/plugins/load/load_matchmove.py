@@ -16,9 +16,6 @@ class MatchmoveLoader(plugin.NukeLoadPlugin):
     label = "Run matchmove script"
     icon = {"type": "awesome-font", "name": "fa.empire", "color": "orange"}
 
-    def can_switch_container(self, container):
-        return False
-
     def _load_representation(self, item):
         path = self.filepath_from_context(item.context)
         if path.lower().endswith(".py"):

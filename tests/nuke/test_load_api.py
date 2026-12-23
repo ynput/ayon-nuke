@@ -1,6 +1,6 @@
 """Load plugins through the load API, as the loader and scene inventory do.
 
-Each plugin loads, lists, updates, switches and removes its containers
+Each plugin loads, lists, updates and removes its containers
 through `LoadContext`. Entities are faked and the files are written to a
 temporary folder, the server is not used.
 """
@@ -198,7 +198,7 @@ def assert_success(result):
     CASES,
     ids=[case[0] for case in CASES],
 )
-def test_load_update_switch_remove(
+def test_load_update_remove(
     load_context, tmp_path, identifier, product_base_type, repre_name, ext,
     kind,
 ):
@@ -249,15 +249,6 @@ def test_load_update_switch_remove(
         and imprinted_representation(container) == repre_id(2)
         for container in containers
     )
-
-    result = load_context.switch_containers(
-        identifier, [(containers[0], contexts[1])]
-    )
-
-    assert_success(result)
-    containers = own_containers(load_context, identifier)
-    assert len(containers) == count
-    assert imprinted_representation(containers[0]) == repre_id(1)
 
     result = load_context.remove_containers(containers)
 
@@ -320,7 +311,6 @@ def test_each_operation_is_one_named_undo_step(
     monkeypatch.setattr(nuke_plugin, "undo_chunk", undo_chunk)
     contexts, paths = _clip_contexts(tmp_path)
     get_plugin(load_context, "LoadClip", paths)
-    get_plugin(load_context, "LoadImage", paths)
 
     assert_success(load_context.load_representations(
         "LoadClip", [contexts[1], contexts[1]]
@@ -329,15 +319,9 @@ def test_each_operation_is_one_named_undo_step(
     assert_success(load_context.change_representations(
         [(clip, contexts[2]) for clip in clips]
     ))
-    # Loads with one plugin and removes with another, in one operation
-    assert_success(load_context.switch_containers(
-        "LoadImage", [(clips[0], contexts[2])]
-    ))
-    assert_success(load_context.remove_containers(
-        own_containers(load_context, "LoadImage")
-    ))
+    assert_success(load_context.remove_containers(clips))
 
-    assert names == ["AYON Load", "AYON Update", "AYON Switch", "AYON Remove"]
+    assert names == ["AYON Load", "AYON Update", "AYON Remove"]
 
 
 def test_nodes_are_colored_by_latest_version(
@@ -372,7 +356,7 @@ def test_nodes_are_colored_by_latest_version(
     assert requests == [{PRODUCT_ID}]
 
 
-def test_switch_of_own_containers_colors_them_once(
+def test_update_colors_the_nodes_with_one_request(
     load_context, tmp_path, monkeypatch
 ):
     contexts, paths = _clip_contexts(tmp_path)
@@ -390,8 +374,8 @@ def test_switch_of_own_containers_colors_them_once(
         ) or {PRODUCT_ID: {"id": "version-2"}},
     )
 
-    result = load_context.switch_containers(
-        "LoadClip", [(clip, contexts[2]) for clip in clips]
+    result = load_context.change_representations(
+        [(clip, contexts[2]) for clip in clips]
     )
 
     assert_success(result)
@@ -399,60 +383,6 @@ def test_switch_of_own_containers_colors_them_once(
         imprinted_representation(clip) == repre_id(2) for clip in clips
     )
     assert requests == [{PRODUCT_ID}]
-
-
-def test_switch_from_another_plugin_colors_once(
-    load_context, tmp_path, monkeypatch
-):
-    contexts, paths = _clip_contexts(tmp_path)
-    get_plugin(load_context, "LoadClip", paths)
-    get_plugin(load_context, "LoadImage", paths)
-    assert_success(
-        load_context.load_representations("LoadImage", [contexts[1]])
-    )
-    (image,) = own_containers(load_context, "LoadImage")
-    requests = []
-    monkeypatch.setattr(
-        ayon_api,
-        "get_last_versions",
-        lambda project_name, product_ids, fields=None: requests.append(
-            set(product_ids)
-        ) or {PRODUCT_ID: {"id": "version-2"}},
-    )
-
-    result = load_context.switch_containers(
-        "LoadClip", [(image, contexts[2])]
-    )
-
-    assert_success(result)
-    assert requests == [{PRODUCT_ID}]
-
-
-def test_switch_from_another_plugin_keeps_place_and_connections(
-    load_context, tmp_path
-):
-    contexts, paths = _clip_contexts(tmp_path, versions=(1,))
-    get_plugin(load_context, "LoadClip", paths)
-    get_plugin(load_context, "LoadImage", paths)
-    assert_success(
-        load_context.load_representations("LoadClip", [contexts[1]])
-    )
-    (clip,) = own_containers(load_context, "LoadClip")
-    read = nuke.toNode(clip.scene_identifier)
-    read.setXYpos(500, 300)
-    blur = nuke.nodes.Blur()
-    blur.setInput(0, read)
-
-    result = load_context.switch_containers(
-        "LoadImage", [(clip, contexts[1])]
-    )
-
-    assert_success(result)
-    assert not own_containers(load_context, "LoadClip")
-    (image,) = own_containers(load_context, "LoadImage")
-    node = nuke.toNode(image.scene_identifier)
-    assert blur.input(0).fullName() == node.fullName()
-    assert (node.xpos(), node.ypos()) == (500, 300)
 
 
 @pytest.mark.xfail(
@@ -480,36 +410,6 @@ def test_clip_update_keeps_the_frame_range_option(load_context, tmp_path):
     )
 
     assert (read["first"].value(), read["last"].value()) == (5, 7)
-
-
-def test_switch_connects_what_followed_the_members(load_context, tmp_path):
-    """The removed clip's retime fed the Blur, the new node feeds it now."""
-    retime = {
-        "retime": True,
-        "speed": 1,
-        "timewarps": [
-            {"Class": "TimeWarp", "name": "TimeWarp1", "lookup": 1.0}
-        ],
-    }
-    contexts, paths = _clip_contexts(tmp_path, versions=(1,), data=retime)
-    get_plugin(load_context, "LoadClip", paths)
-    get_plugin(load_context, "LoadImage", paths)
-    assert_success(
-        load_context.load_representations("LoadClip", [contexts[1]])
-    )
-    (clip,) = own_containers(load_context, "LoadClip")
-    (timewarp,) = nuke.allNodes(filter="TimeWarp")
-    blur = nuke.nodes.Blur()
-    blur.setInput(0, timewarp)
-
-    result = load_context.switch_containers(
-        "LoadImage", [(clip, contexts[1])]
-    )
-
-    assert_success(result)
-    assert not nuke.allNodes(filter="TimeWarp")
-    (image,) = own_containers(load_context, "LoadImage")
-    assert blur.input(0).fullName() == image.scene_identifier
 
 
 def test_update_reports_the_container_it_replaced(load_context, tmp_path):
