@@ -39,7 +39,11 @@ def make_retimes(make_plugin):
     def _make_retimes(read):
         loader = make_plugin(LoadClip)
         container_id = loader.get_container_id(read)
-        members = loader.get_members_by_container_id().pop(container_id, [])
+        members = [
+            node for node in nuke.allNodes()
+            if node is not read
+            and loader.get_container_id(node) == container_id
+        ]
         loader._make_retimes(
             read, VERSION_ATTRIBUTES, VERSION_DATA, container_id, members
         )

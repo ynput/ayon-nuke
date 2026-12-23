@@ -6,7 +6,6 @@ from copy import deepcopy
 import nuke
 
 from ayon_core.lib import BoolDef, EnumDef
-from ayon_core.pipeline.load import LoadItemResult
 from ayon_nuke.api.lib import (
     get_imageio_file_rules_colorspace,
     get_imageio_input_colorspace,
@@ -257,31 +256,7 @@ class LoadClip(plugin.NukeLoadPlugin):
         new_repre_entity["context"]["frame"] = hashed_frame
         return new_repre_entity
 
-    def update(self, items):
-        # Members of all containers from one scan of the script
-        members_by_id = self.get_members_by_container_id()
-        results = []
-        for item in items:
-            container, context = item
-            try:
-                self._update(container, context, members_by_id)
-                results.append(LoadItemResult(item, [container]))
-            except Exception as exc:
-                self.log.warning("Update failed", exc_info=True)
-                results.append(LoadItemResult.from_exception(item, exc))
-        self._set_version_colors(
-            (container, context)
-            for (container, context), result in zip(items, results)
-            if result.success
-        )
-        return results
-
     def _update_container(self, container, context):
-        self._update(
-            container, context, self.get_members_by_container_id()
-        )
-
-    def _update(self, container, context, members_by_id):
         """Update the Loader's path
 
         Nuke automatically tries to reset some variables when changing
@@ -373,7 +348,7 @@ class LoadClip(plugin.NukeLoadPlugin):
         self.log.info(f"updated to version: {version_name}")
 
         container_id = self.get_container_id(read_node)
-        members = members_by_id.pop(container_id, [])
+        members = self.get_members_by_container_id().pop(container_id, [])
         if add_retime and version_data.get("retime"):
             self._make_retimes(
                 read_node,
@@ -419,28 +394,14 @@ class LoadClip(plugin.NukeLoadPlugin):
         else:
             self.log.info("Colorspace not set...")
 
-    def remove(self, containers):
-        # Members of all containers from one scan of the script
-        members_by_id = self.get_members_by_container_id()
-        results = []
-        for container in containers:
-            try:
-                self._remove(container, members_by_id)
-                results.append(LoadItemResult(container))
-            except Exception as exc:
-                self.log.warning("Remove failed", exc_info=True)
-                results.append(LoadItemResult.from_exception(container, exc))
-        return results
-
     def _remove_container(self, container):
-        self._remove(container, self.get_members_by_container_id())
-
-    def _remove(self, container, members_by_id):
         # The node is a Read or DeepRead node, see the node type option
         read_node = self.get_node(container)
         # A copy of the read node has the same members, they are removed
         #   with the first one.
-        members = members_by_id.pop(self.get_container_id(read_node), [])
+        members = self.get_members_by_container_id().pop(
+            self.get_container_id(read_node), []
+        )
         nuke.delete(read_node)
         for member in members:
             nuke.delete(member)

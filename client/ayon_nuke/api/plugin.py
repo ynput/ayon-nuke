@@ -1344,15 +1344,22 @@ class NukeLoadPlugin(LoadPlugin):
     def get_members_by_container_id(self) -> dict[str, list[nuke.Node]]:
         """Member nodes of all containers, from one scan of the script.
 
+        The scan is shared during a load operation. Pop the members of
+            a container when changing them.
+
         A node that is a container itself is not a member. A copy of a
             container node has the same 'containerId', but it is managed as
             its own container.
         """
-        members_by_id = defaultdict(list)
-        for node in nuke.allNodes(recurseGroups=True):
-            container_id = self.get_container_id(node)
-            if container_id and not parse_container(node):
-                members_by_id[container_id].append(node)
+        data = self.load_context.operation_shared_data
+        members_by_id = data.get("nuke_members_by_container_id")
+        if members_by_id is None:
+            members_by_id = defaultdict(list)
+            for node in nuke.allNodes(recurseGroups=True):
+                container_id = self.get_container_id(node)
+                if container_id and not parse_container(node):
+                    members_by_id[container_id].append(node)
+            data["nuke_members_by_container_id"] = members_by_id
         return members_by_id
 
     def set_as_member(self, node: nuke.Node, container_id: str) -> None:
