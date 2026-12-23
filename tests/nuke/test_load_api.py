@@ -288,7 +288,7 @@ def test_load_update_remove(
                 container.representation_id == context.representation_id
                 and imprinted_representation(container)
                 == context.representation_id
-                and container.label == context.product_name
+                and container.label == container.id.rsplit(".", 1)[-1]
                 and container.namespace == context.folder_entity["name"]
                 for container in containers
             )

@@ -1172,7 +1172,7 @@ class NukeLoadPlugin(LoadPlugin):
                 or self.load_context.get_project_name()
             ),
             representation_id=record["representation"],
-            label=record["name"],
+            label=record["node"].name(),
             namespace=record["namespace"],
             version_locked=bool(record.get("version_locked")),
             transient_data={"host_record": record},
