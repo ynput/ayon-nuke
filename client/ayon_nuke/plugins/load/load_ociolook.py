@@ -3,32 +3,20 @@ import json
 
 import nuke
 
-from ayon_core.pipeline import (
-    get_representation_path,
-)
-from ayon_nuke.api import (
-    containerise,
-    plugin,
-    update_container,
-)
-from ayon_nuke.api.command import undo_chunk
+from ayon_nuke.api import plugin
 from ayon_nuke.api.lib import color_to_int, sanitize_node_name
 
 
-class LoadOcioLookNodes(plugin.NukeLoader):
+class LoadOcioLookNodes(plugin.NukeLoadPlugin):
     """Loading Ocio look to the nuke.Node graph"""
 
     product_base_types = {"ociolook"}
-    product_types = product_base_types
     representations = {"*"}
     extensions = {"json"}
 
-    settings_category = "nuke"
-
     label = "Load OcioLook [nodes]"
     order = 0
-    icon = "cc"
-    color = "white"
+    icon = {"type": "awesome-font", "name": "fa.cc", "color": "white"}
     ignore_attr = ["useLifetime"]
 
     # plugin attributes
@@ -38,21 +26,18 @@ class LoadOcioLookNodes(plugin.NukeLoader):
     # json file variables
     schema_version = 1
 
-    @undo_chunk("Load OcioLook [nodes]")
-    def load(self, context, name, namespace, data):
+    def _load_representation(self, item):
         """
         Loading function to get the soft effects to particular read node
 
         Arguments:
-            context (dict): context of version
-            name (str): name of the version
-            namespace (str): namespace name
-            data (dict): compulsory attribute > not used
+            item (LoadItem): Representation to load.
 
         Returns:
-            nuke.Node: containerized nuke.Node object
+            list[ContainerItem]: The group node container.
         """
-        namespace = namespace or context["folder"]["name"]
+        context = item.context
+        namespace = context.folder_entity["name"]
 
         # getting file path
         filepath = self.filepath_from_context(context)
@@ -62,20 +47,14 @@ class LoadOcioLookNodes(plugin.NukeLoader):
         group_node = self._create_group_node(
             filepath, json_f["data"])
         # renaming group node
-        group_node.setName(sanitize_node_name(f"{name}_{namespace}"))
+        group_node.setName(
+            sanitize_node_name(f"{context.product_name}_{namespace}")
+        )
 
         self.log.info(
             "Loaded lut setup: `{}`".format(group_node["name"].value()))
 
-        container = containerise(
-            node=group_node,
-            name=name,
-            namespace=namespace,
-            context=context,
-            loader=self.__class__.__name__
-        )
-        self.update_node_color(group_node, context)
-        return container
+        return [self.containerise(group_node, context)]
 
     def _create_group_node(
         self,
@@ -218,13 +197,10 @@ class LoadOcioLookNodes(plugin.NukeLoader):
 
         return group_node
 
-    @undo_chunk("Update OcioLook [nodes]")
-    def update(self, container, context):
-        repre_entity = context["representation"]
+    def _update_container(self, container, context):
+        group_node = self.get_node(container)
 
-        group_node = container["node"]
-
-        filepath = get_representation_path(repre_entity)
+        filepath = self.filepath_from_context(context)
 
         json_f = self._load_json_data(filepath)
 
@@ -237,13 +213,8 @@ class LoadOcioLookNodes(plugin.NukeLoader):
         self.log.info("Updated lut setup: `{}`".format(
             group_node["name"].value()))
 
-        container = update_container(
-            group_node, {
-                "representation": repre_entity["id"],
-                "project_name": context["project"]["name"]
-            })
-        self.update_node_color(group_node, context)
-        return container
+        self.update_container(group_node, context)
+        return self.get_replaced_containers(container, group_node)
 
     def _load_json_data(self, filepath):
         # getting data from json file with unicode conversion
@@ -280,14 +251,6 @@ class LoadOcioLookNodes(plugin.NukeLoader):
             return str(input)
         else:
             return input
-
-    def switch(self, container, context):
-        self.update(container, context)
-
-    @undo_chunk("Remove OcioLook [nodes]")
-    def remove(self, container):
-        node = nuke.toNode(container['objectName'])
-        nuke.delete(node)
 
 
 def _colorspace_name_by_type(colorspace_data):

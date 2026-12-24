@@ -20,7 +20,6 @@ from ayon_core.host.interfaces import SaveWorkfileContext
 
 from ayon_core.lib import Logger, emit_event
 from ayon_core.pipeline import (
-    register_loader_plugin_path,
     register_creator_plugin_path,
     register_inventory_action_path,
     register_workfile_build_plugin_path,
@@ -30,6 +29,7 @@ from ayon_core.pipeline import (
     get_current_folder_path,
     get_current_task_name,
 )
+from ayon_core.pipeline.load import register_load_plugin_path
 from ayon_core.pipeline.workfile import BuildWorkfile
 # TODO: Import directly once 'package.py' requires an ayon-core version
 #   with task in-use notification (ynput/ayon-core#2160). Until then the
@@ -148,7 +148,7 @@ class NukeHost(
 
         self.log.info("Registering Nuke plug-ins..")
         pyblish.api.register_plugin_path(PUBLISH_PATH)
-        register_loader_plugin_path(LOAD_PATH)
+        register_load_plugin_path(LOAD_PATH)
         register_creator_plugin_path(CREATE_PATH)
         register_inventory_action_path(INVENTORY_PATH)
         register_workfile_build_plugin_path(WORKFILE_BUILD_PATH)

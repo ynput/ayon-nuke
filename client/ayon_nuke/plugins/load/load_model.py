@@ -1,22 +1,14 @@
 import nuke
 
-from ayon_core.pipeline import (
-    get_representation_path,
-)
-from ayon_nuke.api.command import undo_chunk
 from ayon_nuke.api.lib import (
     color_to_int,
     maintained_selection,
     sanitize_node_name,
 )
-from ayon_nuke.api import (
-    containerise,
-    plugin,
-    update_container,
-)
+from ayon_nuke.api import plugin
 
 
-class AlembicModelLoader(plugin.NukeLoader):
+class AlembicModelLoader(plugin.NukeLoadPlugin):
     """
     This will load alembic model or anim into script.
 
@@ -25,30 +17,28 @@ class AlembicModelLoader(plugin.NukeLoader):
     """
 
     product_base_types = {"model", "pointcache", "animation", "fbx", "usd"}
-    product_types = product_base_types
     representations = {"*"}
     extensions = {"abc", "fbx", "obj", "usd", "usda"}
 
-    settings_category = "nuke"
-
     label = "Load Geo"
-    icon = "cube"
-    color = "orange"
+    icon = {"type": "awesome-font", "name": "fa.cube", "color": "orange"}
     node_color_latest = color_to_int(78, 205, 145)  # 0x4ecd91ff
     node_color_outdated = color_to_int(216, 132, 103)  # 0xd88467ff
 
-    @undo_chunk("Load Alembic Geo")
-    def load(self, context, name, namespace, data):
+    def _load_representation(self, item):
+        context = item.context
         # get main variables
-        version_entity = context["version"]
+        version_entity = context.version_entity
 
         version_attributes = version_entity["attrib"]
         first = version_attributes.get("frameStart")
         last = version_attributes.get("frameEnd")
         fps = version_attributes.get("fps") or nuke.root()["fps"].getValue()
 
-        namespace = namespace or context["folder"]["name"]
-        object_name = sanitize_node_name(f"{name}_{namespace}")
+        namespace = context.folder_entity["name"]
+        object_name = sanitize_node_name(
+            f"{context.product_name}_{namespace}"
+        )
 
         # prepare data for imprinting
         data_imprint = {
@@ -78,18 +68,9 @@ class AlembicModelLoader(plugin.NukeLoader):
             model_node = self._fix_scene_view_contents(model_node)
             self._set_fps(model_node, fps)
 
-        container = containerise(
-            node=model_node,
-            name=name,
-            namespace=namespace,
-            context=context,
-            loader=self.__class__.__name__,
-            data=data_imprint)
-        self.update_node_color(model_node, context)
-        return container
+        return [self.containerise(model_node, context, data=data_imprint)]
 
-    @undo_chunk("Update Alembic Geo")
-    def update(self, container, context):
+    def _update_container(self, container, context):
         """
             Called by Scene Inventory when look should be updated to current
             version.
@@ -98,20 +79,13 @@ class AlembicModelLoader(plugin.NukeLoader):
             All failed edits are highlighted to the user via message box.
 
         Args:
-            container: object that has look to be updated
-            context: (dict): relationship data to get proper
-                                    representation from DB and persisted
-                                    data in .json
-        Returns:
-            None
+            container (ContainerItem): Container to update.
+            context (RepresentationContext): Representation to update to.
         """
-        # Get version from io
-        project_name = context["project"]["name"]
-        version_entity = context["version"]
-        repre_entity = context["representation"]
+        version_entity = context.version_entity
 
         # get corresponding node
-        model_node = container["node"]
+        model_node = self.get_node(container)
 
         # get main variables
         version_attributes = version_entity["attrib"]
@@ -121,11 +95,9 @@ class AlembicModelLoader(plugin.NukeLoader):
 
         # prepare data for imprinting
         data_imprint = {
-            "representation": repre_entity["id"],
             "frameStart": first,
             "frameEnd": last,
             "version": version_entity["version"],
-            "project_name": project_name,
         }
 
         # add additional metadata from the version to imprint to Avalon knob
@@ -134,7 +106,7 @@ class AlembicModelLoader(plugin.NukeLoader):
                 data_imprint[k] = version_attributes[k]
 
         # getting file path
-        file = get_representation_path(repre_entity).replace("\\", "/")
+        file = self.filepath_from_context(context).replace("\\", "/")
 
         model_node["file"].setValue(file)
         self._select_all_items(model_node)
@@ -146,9 +118,8 @@ class AlembicModelLoader(plugin.NukeLoader):
             "updated to version: {}".format(version_entity["version"])
         )
 
-        container = update_container(model_node, data_imprint)
-        self.update_node_color(model_node, context)
-        return container
+        self.update_container(model_node, context, data_imprint)
+        return self.get_replaced_containers(container, model_node)
 
     def _select_all_items(self, node):
         # Alembic
@@ -212,11 +183,3 @@ class AlembicModelLoader(plugin.NukeLoader):
         if knob is None:
             return
         knob.setValue(float(fps))
-
-    def switch(self, container, context):
-        self.update(container, context)
-
-    @undo_chunk("Remove Alembic Geo")
-    def remove(self, container):
-        node = nuke.toNode(container['objectName'])
-        nuke.delete(node)

@@ -70,10 +70,10 @@ def test_update_attaches_like_before(effect, read_node):
     assert group.input(0) == read_node
 
 
-def test_option_default_follows_the_setting(monkeypatch):
+def test_option_default_follows_the_setting(monkeypatch, make_plugin):
     monkeypatch.setattr(LoadEffects, "attach_to_read_node", False)
 
-    (option,) = LoadEffects.get_options()
+    (option,) = make_plugin(LoadEffects).get_options([])
 
     assert option.key == "attach_to_read_node"
     assert option.default is False
@@ -117,11 +117,13 @@ def test_new_style_group_loader_gets_the_options(monkeypatch):
     assert received == [{"attach": True}]
 
 
-def test_input_process_loader_loads(loader, make_effect_file, new_group):
+def test_input_process_loader_loads(
+    loader, make_effect_file, new_group, make_plugin
+):
     _, set_file = loader
     set_file(make_effect_file([("TimeWarp", {})]))
     group = new_group()
-    input_process = LoadEffectsInputProcess()
+    input_process = make_plugin(LoadEffectsInputProcess)
     input_process.connect_active_viewer = lambda group_node: True
 
     input_process.on_load(group, "ns", CONTEXT, None)

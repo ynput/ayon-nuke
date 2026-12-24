@@ -1,14 +1,16 @@
+from __future__ import annotations
 
 import nuke
 import re
 import os
+import contextlib
 import copy
 import inspect
 import pathlib
 import random
 import string
 from collections import defaultdict
-from typing import Iterable, Optional, Union
+from typing import Any, Iterable, Optional, Union
 
 import ayon_api
 import pyblish.api
@@ -28,6 +30,12 @@ from ayon_core.pipeline import (
     get_current_task_name,
     AYON_INSTANCE_ID,
     AVALON_INSTANCE_ID,
+)
+from ayon_core.pipeline.load import (
+    ContainerItem,
+    LoadError,
+    LoadPlugin,
+    RepresentationContext,
 )
 from ayon_core.pipeline.colorspace import (
     get_display_view_colorspace_name,
@@ -62,6 +70,7 @@ from .pipeline import (
     list_instances,
     remove_instance,
     containerise,
+    ls,
     parse_container,
     update_container,
 )
@@ -1058,6 +1067,422 @@ class NukeGroupLoader(LoaderPlugin):
             "colorspaceInput": version_attributes.get("colorSpace"),
             # For updating
             "representation": context["representation"]["id"]
+        }
+        for k in [
+            "frameStart",
+            "frameEnd",
+            "handleStart",
+            "handleEnd",
+            "source",
+            "fps"
+        ]:
+            data[k] = version_attributes.get(k)
+
+        for key, value in dict(**data).items():
+            if value is None:
+                self.log.warning(
+                    f"Skipping imprinting of key with 'None' value` {key}")
+                data.pop(key)
+
+        return data
+
+
+class NukeLoadPlugin(LoadPlugin):
+    """Base class for Nuke load plugins.
+
+    A container is the node imprinted by 'containerise', found again by its
+        full name, the container's scene identifier. Nodes a plugin adds
+        next to it, e.g. retimes, are its members: they have the container
+        node's 'containerId'.
+
+    The script is scanned once per collection for all plugins, see
+        'collect_containers'. Each operation is one undo step, see
+        'operation_scope'. Loaded and updated nodes are colored by whether
+        their version is the latest, with one server request per project.
+    """
+    skip_discovery = True
+    settings_category = "nuke"
+
+    container_id_knob = "containerId"
+
+    node_color_invalid = LOADER_CATEGORY_COLORS["invalid"]
+    node_color_not_found = LOADER_CATEGORY_COLORS["not_found"]
+    node_color_latest = LOADER_CATEGORY_COLORS["latest"]
+    node_color_outdated = LOADER_CATEGORY_COLORS["outdated"]
+
+    def apply_settings(self, project_settings: dict[str, Any]) -> None:
+        super().apply_settings(project_settings)
+        self.project_settings = project_settings
+
+    @classmethod
+    def get_node_color(cls, category: str) -> int | None:
+        """Node color of a container category.
+
+        Args:
+            category (str): Category as returned by 'filter_containers':
+                'latest', 'outdated', 'invalid' or 'not_found'.
+
+        Returns:
+            int | None: Color, None for an unknown category.
+
+        """
+        return {
+            "invalid": cls.node_color_invalid,
+            "not_found": cls.node_color_not_found,
+            "latest": cls.node_color_latest,
+            "outdated": cls.node_color_outdated,
+        }.get(category)
+
+    def set_version_color(self, node: nuke.Node, is_latest: bool) -> None:
+        """Color a loaded node by whether its version is the latest."""
+        node["tile_color"].setValue(
+            self.get_node_color("latest" if is_latest else "outdated")
+        )
+
+    @contextlib.contextmanager
+    def operation_scope(self, operation: str):
+        # One undo step for the whole operation, e.g. loading a selection
+        with undo_chunk(f"AYON {operation.capitalize()}"):
+            yield
+
+    def collect_containers(self) -> list[ContainerItem]:
+        data = self.load_context.collection_shared_data
+        records_by_loader = data.get("nuke_containers")
+        if records_by_loader is None:
+            records_by_loader = defaultdict(list)
+            for record in ls():
+                records_by_loader[record["loader"]].append(record)
+            data["nuke_containers"] = records_by_loader
+        return [
+            self.container_from_record(record)
+            for record in records_by_loader.get(self.identifier, [])
+        ]
+
+    def container_from_record(self, record: dict[str, Any]) -> ContainerItem:
+        """Container of a node, as 'parse_container' reads it.
+
+        The imprinted data stay on the node, plugins read them from there.
+            The record is kept as 'host_record' for inventory actions.
+        """
+        return ContainerItem(
+            load_plugin_identifier=self.identifier,
+            scene_identifier=record["objectName"],
+            project_name=(
+                record.get("project_name")
+                or self.load_context.get_project_name()
+            ),
+            representation_id=record["representation"],
+            label=record["node"].name(),
+            namespace=record["namespace"],
+            version_locked=bool(record.get("version_locked")),
+            transient_data={"host_record": record},
+        )
+
+    def get_node(self, container: ContainerItem) -> nuke.Node:
+        """Container node of a container.
+
+        Raises:
+            LoadError: When the node is not in the script.
+
+        """
+        node = nuke.toNode(container.scene_identifier)
+        if node is None:
+            raise LoadError(
+                f"Container node '{container.scene_identifier}' not found"
+            )
+        return node
+
+    def containerise(
+        self,
+        node: nuke.Node,
+        context: RepresentationContext,
+        data: dict[str, Any] | None = None,
+    ) -> ContainerItem:
+        """Imprint the node as container of this plugin.
+
+        Args:
+            node (nuke.Node): Container node.
+            context (RepresentationContext): Loaded representation.
+            data (dict[str, Any] | None): Additional data to imprint.
+
+        Returns:
+            ContainerItem: Container of the node.
+
+        """
+        containerise(
+            node,
+            name=context.product_name,
+            namespace=context.folder_entity["name"],
+            context=context.to_legacy_dict(),
+            loader=self.identifier,
+            data=data,
+        )
+        return self.container_from_record(parse_container(node))
+
+    def update_container(
+        self,
+        node: nuke.Node,
+        context: RepresentationContext,
+        data: dict[str, Any] | None = None,
+    ) -> None:
+        """Imprint the representation the node was updated to.
+
+        The product and folder name are imprinted too, the representation
+            may be of another product or folder.
+        """
+        update_container(node, {
+            **(data or {}),
+            "name": context.product_name,
+            "namespace": context.folder_entity["name"],
+            "representation": context.representation_id,
+            "project_name": context.project_name,
+        })
+
+    def get_replaced_containers(
+        self, container: ContainerItem, node: nuke.Node
+    ) -> list[ContainerItem] | None:
+        """Return value of an update, the container listed again if needed.
+
+        Returns:
+            list[ContainerItem] | None: Container of 'node' when it is not
+                the container's node anymore, e.g. recreated under another
+                name, or when the update changed its label or namespace,
+                e.g. to another product. None when the container is
+                unchanged.
+
+        """
+        updated = self.container_from_record(parse_container(node))
+        if (
+            updated.scene_identifier == container.scene_identifier
+            and updated.label == container.label
+            and updated.namespace == container.namespace
+        ):
+            return None
+        return [updated]
+
+    def _remove_container(self, container: ContainerItem) -> None:
+        nuke.delete(self.get_node(container))
+
+    def load(self, items):
+        results = super().load(items)
+        self._set_version_colors(
+            (container, result.item.context)
+            for result in results
+            for container in result.containers
+        )
+        return results
+
+    def update(self, items):
+        results = super().update(items)
+        self._set_version_colors(
+            (container, result.item[1])
+            for result in results
+            for container in result.containers
+        )
+        return results
+
+    def _set_version_colors(
+        self,
+        items: Iterable[tuple[ContainerItem, RepresentationContext]],
+    ) -> None:
+        items = list(items)
+        product_ids_by_project = defaultdict(set)
+        for _, context in items:
+            product_ids_by_project[context.project_name].add(
+                context.product_entity["id"]
+            )
+        latest_ids = set()
+        try:
+            for project_name, product_ids in product_ids_by_project.items():
+                for version_entity in ayon_api.get_last_versions(
+                    project_name, product_ids, fields={"id"}
+                ).values():
+                    if version_entity:
+                        latest_ids.add(version_entity["id"])
+        except Exception:
+            # The nodes are loaded, a failed query only leaves them uncolored
+            self.log.warning(
+                "Failed to get the latest versions", exc_info=True
+            )
+            return
+
+        for container, context in items:
+            node = nuke.toNode(container.scene_identifier)
+            if node is None:
+                continue
+            version_entity = context.version_entity
+            # Hero versions count as latest, like in `filter_containers`
+            is_latest = (
+                version_entity["version"] < 0
+                or version_entity["id"] in latest_ids
+            )
+            self.set_version_color(node, is_latest)
+
+    # --- Members ---
+    @staticmethod
+    def new_container_id() -> str:
+        return "".join(
+            random.choice(string.ascii_uppercase + string.digits)
+            for _ in range(10)
+        )
+
+    def get_container_id(self, node: nuke.Node) -> str | None:
+        id_knob = node.knob(self.container_id_knob)
+        return id_knob.value() if id_knob else None
+
+    def get_members_by_container_id(self) -> dict[str, list[nuke.Node]]:
+        """Member nodes of all containers, from one scan of the script.
+
+        The scan is shared during a load operation. Pop the members of
+            a container when changing them.
+
+        A node that is a container itself is not a member. A copy of a
+            container node has the same 'containerId', but it is managed as
+            its own container.
+        """
+        data = self.load_context.operation_shared_data
+        members_by_id = data.get("nuke_members_by_container_id")
+        if members_by_id is None:
+            members_by_id = defaultdict(list)
+            for node in nuke.allNodes(recurseGroups=True):
+                container_id = self.get_container_id(node)
+                if container_id and not parse_container(node):
+                    members_by_id[container_id].append(node)
+            data["nuke_members_by_container_id"] = members_by_id
+        return members_by_id
+
+    def set_as_member(self, node: nuke.Node, container_id: str) -> None:
+        if node.knob(self.container_id_knob) is not None:
+            node[self.container_id_knob].setValue(container_id)
+            return
+        hidden_flag = 0x00040000
+        knob = Knobby(
+            "String_Knob",
+            container_id,
+            flags=[nuke.READ_ONLY, hidden_flag],
+        ).create(self.container_id_knob)
+        node.addKnob(knob)
+
+    def clear_members(
+        self, parent_node: nuke.Node, members: list[nuke.Node]
+    ) -> list[nuke.Node] | None:
+        """Delete members of another class than the parent node.
+
+        Returns:
+            list[nuke.Node] | None: Nodes outside the members that the first
+                member with such dependents fed, to connect new members to.
+
+        """
+        parent_class = parent_node.Class()
+        dependent_nodes = None
+        for node in members:
+            dependents = [n for n in node.dependent() if n not in members]
+            if dependents:
+                dependent_nodes = dependents
+                break
+
+        for member in members:
+            if member.Class() == parent_class:
+                continue
+            self.log.info("removing node: `{}".format(member.name()))
+            nuke.delete(member)
+        return dependent_nodes
+
+
+class NukeGroupLoadPlugin(NukeLoadPlugin):
+    """Load plugin that loads into a single Group node.
+
+    Subclasses usually override only 'on_load' and 'on_update'.
+
+    Exposes 'connect_active_viewer' for subclasses that put the group in
+        the viewer's input process.
+    """
+    skip_discovery = True
+
+    ignore_attr = ["useLifetime"]
+    node_color = "0x3469ffff"
+
+    def on_load(
+        self,
+        group_node: nuke.Node,
+        namespace: str,
+        context: RepresentationContext,
+        options: dict[str, Any],
+    ) -> None:
+        """Fill the group created on load, override in subclasses."""
+        pass
+
+    def on_update(
+        self,
+        group_node: nuke.Node,
+        namespace: str,
+        context: RepresentationContext,
+    ) -> nuke.Node:
+        """Update the group to another representation.
+
+        Returns:
+            nuke.Node: The group node, a new one when it replaced the
+                original group node.
+
+        """
+        return group_node
+
+    def _create_group(
+        self, object_name: str, context: RepresentationContext
+    ) -> nuke.Node:
+        return nuke.createNode(
+            "Group",
+            "name {}_1".format(object_name),
+            inpanel=False
+        )
+
+    def _load_representation(self, item):
+        context = item.context
+        namespace = context.folder_entity["name"]
+        object_name = sanitize_node_name(
+            f"{context.product_name}_{namespace}"
+        )
+
+        group_node = self._create_group(object_name, context)
+        self.on_load(group_node, namespace, context, dict(item.options))
+        # On load may have deleted the group node
+        if not group_node:
+            return []
+
+        self.log.info(
+            "Loaded setup: `{}`".format(group_node["name"].value()))
+        return [self.containerise(
+            group_node, context, data=self._get_imprint_data(context)
+        )]
+
+    def _update_container(self, container, context):
+        group_node = self.get_node(container)
+        group_node = self.on_update(
+            group_node, context.folder_entity["name"], context
+        )
+        self.update_container(
+            group_node, context, self._get_imprint_data(context)
+        )
+        self.log.info(
+            "updated to version: {}".format(
+                context.version_entity["version"]
+            )
+        )
+        return self.get_replaced_containers(container, group_node)
+
+    def set_version_color(self, node, is_latest):
+        color_value = self.node_color if is_latest else "0xd84f20ff"
+        node["tile_color"].setValue(int(color_value, 16))
+
+    connect_active_viewer = NukeGroupLoader.connect_active_viewer
+
+    def _get_imprint_data(self, context: RepresentationContext) -> dict:
+        """Return data to be imprinted from version."""
+        version_entity = context.version_entity
+        version_attributes = version_entity["attrib"]
+        data = {
+            "version": version_entity["version"],
+            "colorspaceInput": version_attributes.get("colorSpace"),
         }
         for k in [
             "frameStart",

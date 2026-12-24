@@ -11,6 +11,7 @@ import nuke
 import pytest
 
 import ayon_api
+from ayon_core.pipeline.load import LoadItem, RepresentationContext
 from ayon_nuke.api import lib, plugin
 from ayon_nuke.plugins.load import (
     load_backdrop,
@@ -61,7 +62,11 @@ def context():
     return {
         "project": {"name": "test"},
         "folder": {"name": FOLDER},
-        "product": {"name": PRODUCT, "productType": "matteShapes"},
+        "product": {
+            "id": "product-id",
+            "name": PRODUCT,
+            "productType": "matteShapes",
+        },
         "version": {
             "id": "version-id",
             "productId": "product-id",
@@ -77,7 +82,8 @@ def context():
             },
         },
         "representation": {
-            "id": "representation-id",
+            # Containers need a valid id
+            "id": "0123456789abcdef0123456789abcdef",
             "name": "nk",
             "context": {"representation": "nk"},
         },
@@ -94,9 +100,33 @@ def no_server(monkeypatch):
         "get_last_version_by_product_id",
         lambda *args, **kwargs: {"id": "version-id"},
     )
+    monkeypatch.setattr(
+        ayon_api, "get_last_versions", lambda *args, **kwargs: {}
+    )
 
 
-def _load(monkeypatch, loader_cls, path, context):
+@pytest.fixture
+def load(monkeypatch, make_plugin):
+    """Load the context with a load plugin, return the container node."""
+
+    def _load(loader_cls, path, context):
+        monkeypatch.setattr(
+            loader_cls,
+            "filepath_from_context",
+            lambda self, _context: str(path).replace("\\", "/"),
+        )
+        nuke.endGroup()
+        loader = make_plugin(loader_cls)
+        item = LoadItem(RepresentationContext.from_legacy_dict(context))
+        (result,) = loader.load([item])
+        assert result.success, result.traceback or result.error
+        (container,) = result.containers
+        return nuke.toNode(container.scene_identifier)
+
+    return _load
+
+
+def _load_legacy(monkeypatch, loader_cls, path, context):
     monkeypatch.setattr(
         loader_cls,
         "filepath_from_context",
@@ -122,41 +152,39 @@ def _nk_file(tmp_path, *node_classes):
 
 
 def test_backdrop_keeps_the_folder_name_in_the_label(
-    monkeypatch, tmp_path, context
+    load, tmp_path, context
 ):
     path = _nk_file(tmp_path, "Blur")
 
-    node = _load(monkeypatch, load_backdrop.LoadBackdropNodes, path, context)
+    node = load(load_backdrop.LoadBackdropNodes, path, context)
 
     _assert_valid_name(node)
     assert f"{PRODUCT}_{FOLDER}" in node["label"].value()
 
 
-def test_gizmo(monkeypatch, tmp_path, context):
+def test_gizmo(load, tmp_path, context):
     path = _nk_file(tmp_path, "Group")
 
-    node = _load(monkeypatch, load_gizmo.LoadGizmo, path, context)
+    node = load(load_gizmo.LoadGizmo, path, context)
 
     _assert_valid_name(node)
 
 
 def test_group_loader(monkeypatch, context):
-    node = _load(monkeypatch, plugin.NukeGroupLoader, "", context)
+    node = _load_legacy(monkeypatch, plugin.NukeGroupLoader, "", context)
 
     assert node.name() == f"{NODE_NAME}_1"
 
 
-def test_precomp(monkeypatch, tmp_path, context):
+def test_precomp(load, tmp_path, context):
     path = _nk_file(tmp_path, "Blur")
 
-    node = _load(
-        monkeypatch, load_script_precomp.LinkAsGroup, path, context
-    )
+    node = load(load_script_precomp.LinkAsGroup, path, context)
 
     _assert_valid_name(node)
 
 
-def test_ocio_look(monkeypatch, tmp_path, context):
+def test_ocio_look(load, tmp_path, context):
     path = tmp_path / "look.json"
     working_space = {
         "name": nuke.root()["workingSpaceLUT"].value(),
@@ -170,9 +198,7 @@ def test_ocio_look(monkeypatch, tmp_path, context):
         },
     }))
 
-    node = _load(
-        monkeypatch, load_ociolook.LoadOcioLookNodes, path, context
-    )
+    node = load(load_ociolook.LoadOcioLookNodes, path, context)
 
     _assert_valid_name(node)
 
@@ -187,7 +213,9 @@ def test_ocio_look(monkeypatch, tmp_path, context):
         (load_usd.GeoReferenceLoader, "GeoReference"),
     ],
 )
-def test_3d_loaders(monkeypatch, tmp_path, context, loader_cls, node_class):
+def test_3d_loaders(
+    monkeypatch, load, tmp_path, context, loader_cls, node_class
+):
     try:
         nuke.delete(nuke.createNode(node_class, inpanel=False))
     except RuntimeError:
@@ -201,7 +229,7 @@ def test_3d_loaders(monkeypatch, tmp_path, context, loader_cls, node_class):
     path = tmp_path / "camera.usda"
     path.write_text(USD_CAMERA)
 
-    node = _load(monkeypatch, loader_cls, path, context)
+    node = load(loader_cls, path, context)
 
     _assert_valid_name(node)
 
@@ -209,9 +237,12 @@ def test_3d_loaders(monkeypatch, tmp_path, context, loader_cls, node_class):
 @pytest.mark.parametrize(
     "loader_cls", [load_clip.LoadClip, load_image.LoadImage]
 )
-def test_read_node_name_template(monkeypatch, context, loader_cls):
+def test_read_node_name_template(
+    monkeypatch, make_plugin, context, loader_cls
+):
     monkeypatch.setattr(
         loader_cls, "node_name_template", "{product[name]}_{folder[name]}"
     )
+    context = RepresentationContext.from_legacy_dict(context)
 
-    assert loader_cls()._get_node_name(context) == NODE_NAME
+    assert make_plugin(loader_cls)._get_node_name(context) == NODE_NAME

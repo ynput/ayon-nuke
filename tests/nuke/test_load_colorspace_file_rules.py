@@ -20,13 +20,15 @@ LOADERS = [
 
 
 @pytest.fixture(params=LOADERS, ids=lambda item: item[1].__name__)
-def loader(request, monkeypatch):
+def loader(request, monkeypatch, make_plugin):
     """Return `(module, loader)` without settings or server access."""
     module, loader_cls = request.param
     monkeypatch.setattr(
-        module, "get_imageio_input_colorspace", lambda filepath: None
+        module,
+        "get_imageio_input_colorspace",
+        lambda filepath, project_settings=None: None,
     )
-    return module, loader_cls()
+    return module, make_plugin(loader_cls)
 
 
 def test_config_is_not_resolved_without_file_rules(monkeypatch, loader):
@@ -39,7 +41,9 @@ def test_config_is_not_resolved_without_file_rules(monkeypatch, loader):
         lib, "get_current_context_imageio_config_preset", get_preset
     )
     monkeypatch.setattr(
-        lib, "get_imageio_file_rules", lambda project_name, host: []
+        lib,
+        "get_imageio_file_rules",
+        lambda project_name, host, project_settings=None: [],
     )
 
     colorspace = plugin._get_colorspace_data(
@@ -55,10 +59,14 @@ def test_file_rules_match_with_config(monkeypatch, loader):
     monkeypatch.setattr(
         lib,
         "get_current_context_imageio_config_preset",
-        lambda: {"path": "/config.ocio", "template": "/config.ocio"},
+        lambda project_settings=None: {
+            "path": "/config.ocio", "template": "/config.ocio"
+        },
     )
     monkeypatch.setattr(
-        lib, "get_imageio_file_rules", lambda project_name, host: rules
+        lib,
+        "get_imageio_file_rules",
+        lambda project_name, host, project_settings=None: rules,
     )
 
     colorspace = plugin._get_colorspace_data(

@@ -1,11 +1,6 @@
 import nuke
 
-from ayon_nuke.api import (
-    containerise,
-    plugin,
-    update_container,
-)
-from ayon_nuke.api.command import undo_chunk
+from ayon_nuke.api import plugin
 from ayon_nuke.api.lib import (
     color_to_int,
     maintained_selection,
@@ -15,14 +10,13 @@ from ayon_nuke.api.lib import (
 from pxr import Usd, UsdGeom
 
 
-class UsdCameraLoader(plugin.NukeLoader):
+class UsdCameraLoader(plugin.NukeLoadPlugin):
     """
     This will load usd camera into script.
     """
 
     label = "Load USD Camera"
-    icon = "camera"
-    color = "orange"
+    icon = {"type": "awesome-font", "name": "fa.camera", "color": "orange"}
     order = 2
 
     extensions = {"usd", "usda", "usdc"}
@@ -30,21 +24,21 @@ class UsdCameraLoader(plugin.NukeLoader):
     # in the majority of integrations, so we allow loading any usd
     # file. This way also USD Shots with cameras can be loaded.
     product_base_types = {"*"}
-    product_types = product_base_types
     representations = {"*"}
 
     node_color_latest = color_to_int(52, 105, 255)  # 0x3469ffff
     node_color_outdated = color_to_int(216, 132, 103)  # 0xd88467ff
-    settings_category = "nuke"
 
-    @undo_chunk("Load USD Camera")
-    def load(self, context, name, namespace, data):
-        version_entity = context["version"]
+    def _load_representation(self, item):
+        context = item.context
+        version_entity = context.version_entity
         version_attributes = version_entity["attrib"]
         fps = version_attributes.get("fps") or nuke.root()["fps"].getValue()
 
-        namespace: str = namespace or context["folder"]["name"]
-        object_name: str = sanitize_node_name(f"{name}_{namespace}")
+        namespace: str = context.folder_entity["name"]
+        object_name: str = sanitize_node_name(
+            f"{context.product_name}_{namespace}"
+        )
 
         file = self.filepath_from_context(context).replace("\\", "/")
 
@@ -61,26 +55,17 @@ class UsdCameraLoader(plugin.NukeLoader):
 
         self.set_usd_camera_prim_path(camera_node)
 
-        container = containerise(
-            node=camera_node,
-            name=name,
-            namespace=namespace,
-            context=context,
-            loader=self.__class__.__name__,
-        )
-        self.update_node_color(camera_node, context)
-        return container
+        return [self.containerise(camera_node, context)]
 
-    @undo_chunk("Update USD Camera")
-    def update(self, container, context):
-        version_entity = context["version"]
+    def _update_container(self, container, context):
+        version_entity = context.version_entity
         version_attributes = version_entity["attrib"]
         fps = version_attributes.get("fps") or nuke.root()["fps"].getValue()
 
         file = self.filepath_from_context(context).replace("\\", "/")
 
         with maintained_selection():
-            camera_node = container["node"]
+            camera_node = self.get_node(container)
             camera_node["frame_rate"].setValue(float(fps))
             camera_node["file"].setValue(file)
 
@@ -90,20 +75,8 @@ class UsdCameraLoader(plugin.NukeLoader):
             "updated to version: {}".format(version_entity["version"])
         )
 
-        container = update_container(camera_node, {
-            "representation": context["representation"]["id"],
-            "project_name": context["project"]["name"],
-        })
-        self.update_node_color(camera_node, context)
-        return container
-
-    def switch(self, container, context):
-        self.update(container, context)
-
-    @undo_chunk("Remove USD Camera")
-    def remove(self, container):
-        node = container["node"]
-        nuke.delete(node)
+        self.update_container(camera_node, context)
+        return self.get_replaced_containers(container, camera_node)
 
     def set_usd_camera_prim_path(self, camera_node):
         """Set the camera prim path on the Camera4 node.

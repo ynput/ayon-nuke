@@ -1,14 +1,7 @@
 import nuke
 
-from ayon_core.pipeline import (
-    get_representation_path,
-)
-from ayon_nuke.api import (
-    containerise,
-    plugin,
-    update_container,
-)
-from ayon_nuke.api.command import knob_values, undo_chunk
+from ayon_nuke.api import plugin
+from ayon_nuke.api.command import knob_values
 from ayon_nuke.api.lib import (
     color_to_int,
     maintained_selection,
@@ -16,37 +9,35 @@ from ayon_nuke.api.lib import (
 )
 
 
-class AlembicCameraLoader(plugin.NukeLoader):
+class AlembicCameraLoader(plugin.NukeLoadPlugin):
     """
     This will load a camera into script.
     """
 
     product_base_types = {"camera"}
-    product_types = product_base_types
     representations = {"*"}
     extensions = {"abc"}
     label = "Load Alembic Camera"
     enabled = True
 
-    settings_category = "nuke"
-
-    icon = "camera"
-    color = "orange"
+    icon = {"type": "awesome-font", "name": "fa.camera", "color": "orange"}
     node_color_latest = color_to_int(52, 105, 255)  # 0x3469ffff
     node_color_outdated = color_to_int(216, 132, 103)  # 0xd88467ff
 
-    @undo_chunk("Load Alembic Camera")
-    def load(self, context, name, namespace, data):
+    def _load_representation(self, item):
+        context = item.context
         # get main variables
-        version_entity = context["version"]
+        version_entity = context.version_entity
 
         version_attributes = version_entity["attrib"]
         first = version_attributes.get("frameStart")
         last = version_attributes.get("frameEnd")
         fps = version_attributes.get("fps") or nuke.root()["fps"].getValue()
 
-        namespace = namespace or context["folder"]["name"]
-        object_name = sanitize_node_name(f"{name}_{namespace}")
+        namespace = context.folder_entity["name"]
+        object_name = sanitize_node_name(
+            f"{context.product_name}_{namespace}"
+        )
 
         # prepare data for imprinting
         # add additional metadata from the version to imprint to metadata knob
@@ -84,18 +75,9 @@ class AlembicCameraLoader(plugin.NukeLoader):
             camera_node["file"].setValue(file)  # set file after making sure "read_from_file" is True  # noqa: E501
             camera_node["frame_rate"].setValue(float(fps))
 
-        container = containerise(
-            node=camera_node,
-            name=name,
-            namespace=namespace,
-            context=context,
-            loader=self.__class__.__name__,
-            data=data_imprint)
-        self.update_node_color(camera_node, context)
-        return container
+        return [self.containerise(camera_node, context, data=data_imprint)]
 
-    @undo_chunk("Update Alembic Camera")
-    def update(self, container, context):
+    def _update_container(self, container, context):
         """
             Called by Scene Inventory when look should be updated to current
             version.
@@ -104,16 +86,10 @@ class AlembicCameraLoader(plugin.NukeLoader):
             All failed edits are highlighted to the user via message box.
 
         Args:
-            container: object that has look to be updated
-            representation: (dict): relationship data to get proper
-                                    representation from DB and persisted
-                                    data in .json
-        Returns:
-            None
+            container (ContainerItem): Container to update.
+            context (RepresentationContext): Representation to update to.
         """
-        # Get version from io
-        version_entity = context["version"]
-        repre_entity = context["representation"]
+        version_entity = context.version_entity
 
         # get main variables
         version_attributes = version_entity["attrib"]
@@ -123,20 +99,18 @@ class AlembicCameraLoader(plugin.NukeLoader):
 
         # prepare data for imprinting
         data_imprint = {
-            "representation": repre_entity["id"],
             "frameStart": first,
             "frameEnd": last,
             "version": version_entity["version"],
-            "project_name": context["project"]["name"],
         }
         for k in ["source", "fps"]:
             if k in version_attributes:
                 data_imprint[k] = version_attributes[k]
 
         # getting file path
-        file = get_representation_path(repre_entity).replace("\\", "/")
+        file = self.filepath_from_context(context).replace("\\", "/")
 
-        camera_node = container["node"]
+        camera_node = self.get_node(container)
         with knob_values({
             camera_node["suppress_dialog"]: True,
         }):
@@ -148,17 +122,8 @@ class AlembicCameraLoader(plugin.NukeLoader):
             "updated to version: {}".format(version_entity["version"])
         )
 
-        container = update_container(camera_node, data_imprint)
-        self.update_node_color(camera_node, context)
-        return container
-
-    def switch(self, container, context):
-        self.update(container, context)
-
-    @undo_chunk("Remove Alembic Camera")
-    def remove(self, container):
-        node = container["node"]
-        nuke.delete(node)
+        self.update_container(camera_node, context, data_imprint)
+        return self.get_replaced_containers(container, camera_node)
 
 
 class FbxCameraLoader(AlembicCameraLoader):
@@ -168,8 +133,9 @@ class FbxCameraLoader(AlembicCameraLoader):
     extensions = {"fbx"}
     label = "Load FBX Camera"
 
-    def load(self, context, name, namespace, data):
-        fbx_camera_node = super().load(context, name, namespace,data)
+    def _load_representation(self, item):
+        containers = super()._load_representation(item)
+        fbx_camera_node = self.get_node(containers[0])
 
         # Nuke forces 7 standard FBX cameras
         # Producer Perspective, Producer Top, Producer Bottom...
@@ -197,4 +163,4 @@ class FbxCameraLoader(AlembicCameraLoader):
         knob = fbx_camera_node["fbx_node_name"]
         knob.setValue(knob.values()[-1])
 
-        return fbx_camera_node
+        return containers

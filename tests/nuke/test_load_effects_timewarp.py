@@ -15,16 +15,20 @@ still keep their own retime.
 import nuke
 import pytest
 
+from ayon_core.pipeline.load import RepresentationContext
 from ayon_nuke.api import containerise
-from ayon_nuke.api.plugin import NukeLoader
+from ayon_nuke.api.plugin import NukeLoadPlugin
 
 CONTEXT = {}
 
-# What `NukeGroupLoader._get_imprint_data` reads from the context.
-IMPRINT_CONTEXT = {
-    "version": {"version": 1, "attrib": {}},
-    "representation": {"id": "representation-id"},
-}
+# What `NukeGroupLoadPlugin._get_imprint_data` reads from the context.
+IMPRINT_CONTEXT = RepresentationContext(
+    project_entity={"name": "project"},
+    folder_entity={"name": "ns"},
+    product_entity={"name": "effectMain"},
+    version_entity={"version": 1, "attrib": {}},
+    representation_entity={"id": "representation-id"},
+)
 
 READ_FILE = "/tmp/ns_plateMain.####.exr"
 
@@ -61,7 +65,7 @@ def _containerise(read_node, data, name="plateMain"):
 
 def _set_container_id(node, container_id="container-id"):
     """Add the container id `LoadClip.set_as_member` puts on its nodes."""
-    knob = nuke.String_Knob(NukeLoader.container_id_knob)
+    knob = nuke.String_Knob(NukeLoadPlugin.container_id_knob)
     node.addKnob(knob)
     knob.setValue(container_id)
 
@@ -84,7 +88,7 @@ def loaded_read(read_node):
 
 
 def _containerise_group(load_effects, group):
-    """Imprint the group as `NukeGroupLoader.load` does after `on_load`."""
+    """Imprint the group as `NukeGroupLoadPlugin` does on load."""
     containerise(
         group,
         name="effectMain",
@@ -96,6 +100,11 @@ def _containerise_group(load_effects, group):
         loader="LoadEffects",
         data=load_effects._get_imprint_data(IMPRINT_CONTEXT),
     )
+
+
+def _new_instance(plugin_):
+    """Same plugin without the state of the load, as on a script reopen."""
+    return type(plugin_)(plugin_.load_context, {})
 
 
 def _effect_timewarps(group):
@@ -320,8 +329,8 @@ def test_update_keeps_the_load_choice_not_to_attach(
     _load(loader, group, {"attach_to_read_node": False})
     _containerise_group(load_effects, group)
 
-    # An update runs on a new loader instance, without load options.
-    type(load_effects)().on_update(group, "ns", CONTEXT)
+    # An update has no load options.
+    _new_instance(load_effects).on_update(group, "ns", CONTEXT)
 
     assert len(_effect_timewarps(group)) == 1
     assert group.input(0) is None
@@ -337,7 +346,7 @@ def test_update_keeps_the_load_choice_to_attach(
     # The setting changed since the load.
     monkeypatch.setattr(type(load_effects), "attach_to_read_node", False)
 
-    type(load_effects)().on_update(group, "ns", CONTEXT)
+    _new_instance(load_effects).on_update(group, "ns", CONTEXT)
 
     assert not _effect_timewarps(group)
     assert group.input(0) == _plate_timewarp()
@@ -534,7 +543,7 @@ def test_update_keeps_the_input_of_an_unattached_group(
     group.setInput(0, source)
     _containerise_group(load_effects, group)
 
-    type(load_effects)().on_update(group, "ns", CONTEXT)
+    _new_instance(load_effects).on_update(group, "ns", CONTEXT)
 
     assert group.input(0) == source
 
@@ -543,7 +552,7 @@ def test_update_keeps_the_input_of_an_unattached_group(
 
 
 @pytest.fixture
-def input_process(monkeypatch):
+def input_process(monkeypatch, make_plugin):
     """`LoadEffectsInputProcess` with TimeWarp in its own setting.
 
     Uses the `loader` fixture's effect file, through the autouse fixture.
@@ -554,7 +563,7 @@ def input_process(monkeypatch):
         LoadEffectsInputProcess, "skip_node_classes", ["TimeWarp"])
     monkeypatch.setattr(
         LoadEffectsInputProcess, "connect_active_viewer", lambda *a: True)
-    return LoadEffectsInputProcess()
+    return make_plugin(LoadEffectsInputProcess)
 
 
 def test_input_process_skips_timewarp_when_read_has_retime(
@@ -610,7 +619,7 @@ def test_input_process_keeps_timewarp_without_the_plate(
 
 
 def _update_input_process(input_process, group, monkeypatch):
-    """Update on a new instance, as `NukeGroupLoader.update` does.
+    """Update on a new instance, without the state of the load.
 
     Returns the groups `connect_active_viewer` was called with.
     """
@@ -620,7 +629,8 @@ def _update_input_process(input_process, group, monkeypatch):
         "connect_active_viewer",
         lambda self, node: placed.append(node) or True,
     )
-    assert type(input_process)().on_update(group, "ns", CONTEXT) is group
+    updated = _new_instance(input_process).on_update(group, "ns", CONTEXT)
+    assert updated is group
     return placed
 
 

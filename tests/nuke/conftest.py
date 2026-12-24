@@ -1,9 +1,25 @@
 """Fixtures shared by the in-Nuke tests."""
 
+import copy
 import json
 
 import nuke
 import pytest
+
+# Settings the load plugins and their colorspace lookups read
+LOAD_SETTINGS = {
+    "core": {
+        "imageio": {
+            "file_rules": {"activate_global_file_rules": False, "rules": []},
+        },
+    },
+    "nuke": {
+        "imageio": {
+            "file_rules": {"activate_host_rules": False, "rules": []},
+            "regex_inputs": {"inputs": []},
+        },
+    },
+}
 
 
 @pytest.fixture(autouse=True)
@@ -60,7 +76,67 @@ def make_effect_file(tmp_path):
 
 
 @pytest.fixture
-def loader(monkeypatch):
+def make_plugin(monkeypatch):
+    """Make a load plugin the way `LoadContext` does, without the server.
+
+    Call it with the plugin class and optionally the project settings.
+    """
+    from ayon_core.pipeline.load import LoadContext
+    from ayon_nuke.api import NukeHost
+
+    monkeypatch.setenv("AYON_PROJECT_NAME", "test")
+    load_context = LoadContext(NukeHost())
+
+    def _make(plugin_cls, project_settings=None):
+        if project_settings is None:
+            project_settings = copy.deepcopy(LOAD_SETTINGS)
+        return plugin_cls(load_context, project_settings)
+
+    return _make
+
+
+@pytest.fixture
+def load_context(monkeypatch):
+    """A `LoadContext` of the Nuke host with the add-on's load plugins.
+
+    Project 'test' with `LOAD_SETTINGS`, without the server. The latest
+    versions for the node colors are the version ids in the returned
+    context's `latest_version_ids`, by product id.
+    """
+    import ayon_api
+    from ayon_core.pipeline.load import (
+        LoadContext,
+        deregister_load_plugin_path,
+        register_load_plugin_path,
+    )
+    from ayon_nuke.api import NukeHost
+    from ayon_nuke.api.pipeline import LOAD_PATH
+
+    monkeypatch.setenv("AYON_PROJECT_NAME", "test")
+    monkeypatch.setattr(
+        LoadContext,
+        "get_project_settings",
+        lambda self: copy.deepcopy(LOAD_SETTINGS),
+    )
+    latest_version_ids = {}
+    monkeypatch.setattr(
+        ayon_api,
+        "get_last_versions",
+        lambda project_name, product_ids, fields=None: {
+            product_id: {"id": latest_version_ids[product_id]}
+            for product_id in product_ids
+            if product_id in latest_version_ids
+        },
+    )
+    register_load_plugin_path(LOAD_PATH)
+    context = LoadContext(NukeHost())
+    context.latest_version_ids = latest_version_ids
+    yield context
+    deregister_load_plugin_path(LOAD_PATH)
+
+
+@pytest.fixture
+def loader(monkeypatch, make_plugin):
     """Build a `LoadEffects` that reads the effect file given to `load`.
 
     Returns `(load_effects, set_file)`: the loader instance and a function
@@ -77,14 +153,16 @@ def loader(monkeypatch):
         monkeypatch.setattr(
             cls,
             "filepath_from_context",
-            classmethod(lambda cls, context: files["path"]),
+            lambda self, context: files["path"],
         )
-        monkeypatch.setattr(cls, "log", log)
+        monkeypatch.setattr(cls, "log", log, raising=False)
         # Each loader has its own setting, empty by default.
         monkeypatch.setattr(cls, "skip_node_classes", [])
     # Whatever a test sets, the class attribute goes back afterwards.
     monkeypatch.setattr(LoadEffects, "exposed_knobs", [])
-    return LoadEffects(), lambda path: files.update(path=path)
+    load_effects_ = make_plugin(LoadEffects)
+    load_effects_.log = log
+    return load_effects_, lambda path: files.update(path=path)
 
 
 @pytest.fixture
